@@ -249,7 +249,15 @@ Yamaha controllers remain outside this lease and the final check/write gap remai
 
 The native iPhone listener is foreground-only on private Wi-Fi IPv4 port 8095.
 TV discovery searches a bounded `/24` and checks descriptors against the probed IP.
-Pairing uses committed X25519, HKDF-SHA256 and both-screen short-code confirmation.
+QR pairing uses a five-minute invitation. Manual pairing uses committed X25519
+and both-screen short-code confirmation. Both paths use HKDF-SHA256 and verify
+local storage before reporting success. See the [pairing protocol](companion.md).
+
+The optional `supportsQueueRead` field identifies coordinators that accept the
+read-only `queue` operation. It says nothing about receiver support. The adapter
+checks the active source and power, then returns at most eight tracks of display
+metadata without taking a browse lease. Older peers retain normal playback controls.
+
 XChaCha20-Poly1305 protects application messages with direction, session, boot and
 counter checks. Discovery is untrusted. Native storage uses SecureStore / Tizen
 Key Manager; browser previews use memory. Demo creates no real client.

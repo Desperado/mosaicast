@@ -1,10 +1,33 @@
-import { FrameCompanion, findFrameCompanions, pairFrame, savedCompanion, companionFeatures, companionStatus, companionInfo, companionTuner, companionMenu } from './companion.js';
+import { tvCopy, FrameCompanion, findFrameCompanions, pairFrame, frameInvitation, savedCompanion, companionFeatures, companionStatus, companionInfo, companionTuner, companionMenu } from './companion.js';
 import { MusicCast, transport, entries, soundControls, sources, sourceName, deviceCapabilities, privateIPv4 } from './protocol.js';
 import { demoTransport } from './demo.js';
 import { LyricsLoader, artworkUrl, trackKey } from './metadata.js';
 import { artistScene, sceneMatchesTrack, isArtistFolder } from './artist-scene.js';
 
 const $ = id => document.getElementById(id);
+$('pair-companion').textContent = tvCopy.connectPhone;
+$('pairing-qr').setAttribute('alt', tvCopy.qrAlt);
+$('room-clock').setAttribute('aria-label', tvCopy.clock);
+$('remote-shortcuts').textContent = tvCopy.shortcuts;
+for (const surface of ['clear', 'glass', 'solid']) $('surface-' + surface).textContent = tvCopy[surface];
+$('open-playlist').textContent = '☷ ' + tvCopy.playlist;
+$('playlist-panel').setAttribute('aria-label', tvCopy.playlist);
+$('playlist-title').textContent = tvCopy.playlist;
+$('playlist-refresh').textContent = tvCopy.refresh;
+$('playlist-close').textContent = tvCopy.close;
+$('playlist-prev').textContent = tvCopy.previous;
+$('playlist-next').textContent = tvCopy.next;
+
+function updateRoomClock() {
+  const now = new Date(Date.now());
+  $('room-time').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  $('room-time').setAttribute('datetime', now.toISOString());
+  $('room-weekday').textContent = now.toLocaleDateString([], { weekday: 'long' });
+  $('room-date').textContent = now.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+  $('room-date').setAttribute('datetime', `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
+}
+updateRoomClock();
+setInterval(() => { if (document.visibilityState === 'visible') updateRoomClock(); }, 1000);
 const themes = {
   'gallery-night': 'Gallery Night', 'record-store-after-hours': 'Record Store After Hours',
   'midnight-precision': 'Midnight Precision',
@@ -35,24 +58,25 @@ setTheme(Object.prototype.hasOwnProperty.call(themes, savedTheme) ? savedTheme :
 for (const theme of Object.keys(themes)) $(`theme-${theme}`).onclick = () => setTheme(theme, true);
 
 function setSurface(surface, save = false) {
-  if (!['glass', 'solid'].includes(surface)) return;
+  if (!['clear', 'glass', 'solid'].includes(surface)) return;
   document.documentElement.dataset.surface = surface;
-  for (const value of ['glass', 'solid']) $(`surface-${value}`).setAttribute('aria-pressed', String(surface === value));
+  for (const value of ['clear', 'glass', 'solid']) $(`surface-${value}`).setAttribute('aria-pressed', String(surface === value));
   if (save) { try { localStorage.setItem('frame-music-surface', surface); } catch { /* Appearance still works without storage. */ } }
 }
 let savedSurface;
 try { savedSurface = localStorage.getItem('frame-music-surface'); } catch { /* Use glass when storage is unavailable. */ }
-setSurface(savedSurface === 'solid' ? 'solid' : 'glass');
-for (const surface of ['glass', 'solid']) $(`surface-${surface}`).onclick = () => setSurface(surface, true);
+setSurface(['clear', 'glass', 'solid'].includes(savedSurface) ? savedSurface : 'glass');
+for (const surface of ['clear', 'glass', 'solid']) $(`surface-${surface}`).onclick = () => setSurface(surface, true);
 
 let stopCompanionWatch, viewEpoch = 0, operationView = 0;
-let client, list, features, isDemo = true, busy = false, prepared = false, dialogMode, searchEntry, priorFocus, browsingInput = 'deezer', sourceView = false, currentStatus;
+let client, connectingClient, list, features, isDemo = true, busy = false, prepared = false, dialogMode, searchEntry, priorFocus, browsingInput = 'deezer', sourceView = false, currentStatus;
 let trackView = false, metadataKey = '', metadataVersion = 0, artKey = '', artRevision = 0;
 let trackOrigin = 'menu';
 let sceneTrack = {}, sceneArtwork = '', sceneVersion = 0, browseScene = null;
+let playlist, playlistPage = 0, playlistPageSize = 8, playlistKey = '', playlistContext = '';
 const viewMemory = new Map(), menuParents = [];
 const zoneMemory = new Map();
-let playerOrigin = 'content', lastArrow = 0, lastArrowTime = 0, heldArrow;
+let playerOrigin = 'content', lastArrow = 0, lastArrowTime = 0, heldArrow, pressedArrow;
 const lyricsLoader = new LyricsLoader();
 const icons = { Flow: '≈', Charts: '↗', Recommendations: '✧', Mixes: '♫', Genres: '◈', 'My library': '▤', Search: '⌕' };
 
@@ -108,6 +132,7 @@ function renderMenu(data, focusIndex) {
   const sameMenu = list?.input === data.input && list?.menu_layer === data.menu_layer && list?.menu_name === data.menu_name;
   const path = artistPath(data);
   browseScene = artistScene(path, sceneTrack) || (sameMenu && Number(data.menu_layer) > 0 ? browseScene : null);
+  closePlaylist(false);
   list = data; sourceView = false; trackView = false; $('track-panel').hidden = true;
   $('home').classList.toggle('selected', true); $('now-playing').classList.toggle('selected', false);
   $('menu').hidden = false; $('sources-panel').hidden = true;
@@ -223,9 +248,23 @@ function preloadTrack(info, status) {
   if (!browseScene) browseScene = artistScene(artistPath(list), sceneTrack);
   $('detail-title').textContent = $('track-title').textContent;
   $('detail-artist').textContent = hasTrack ? info.artist || 'Artist not provided' : '—';
+  $('browse-artist').disabled = !hasTrack || !info.artist?.trim() || info.artist.length > 128 || !sources(features).some(source => source.id === 'deezer' && source.browse);
+  $('browse-artist').setAttribute('aria-label', tvCopy.browse((hasTrack && info.artist) || tvCopy.artist));
+  $('open-playlist').disabled = status.power === 'standby' || !sources(features).some(source => source.id === status.input && source.type === 'netusb');
   $('detail-album').textContent = hasTrack ? info.album || 'Album not provided' : '—';
+  $('browse-album').disabled = $('browse-artist').disabled || !info.album?.trim() || info.album.length > 128;
+  $('browse-album').setAttribute('aria-label', tvCopy.browse((hasTrack && info.album) || tvCopy.album));
   $('detail-time').textContent = hasTrack ? `${$('play-state').textContent} · ${clockTime(info.play_time)} / ${info.total_time > 0 ? clockTime(info.total_time) : '—'}` : $('play-state').textContent;
   const key = hasTrack ? JSON.stringify([isDemo ? 'demo' : client.host, status.input, trackKey(info)]) : '';
+  const queueContext = JSON.stringify([isDemo ? 'demo' : client.host, status.power, status.input, key]);
+  if (queueContext !== playlistContext) {
+    playlistContext = queueContext;
+    if (!$('playlist-panel').hidden) {
+      playlist = undefined; $('playlist-tracks').textContent = '';
+      $('playlist-status').textContent = tvCopy.changed;
+      $('playlist-prev').disabled = true; $('playlist-next').disabled = true;
+    }
+  }
   if (key !== metadataKey) {
     metadataKey = key; ++metadataVersion;
     lyricsLoader.cancel(); $('lyrics').scrollTop = 0;
@@ -263,7 +302,7 @@ function renderTrack() {
   renderArtistScene();
   $('browse-sources').classList.toggle('selected', false);
   $('service-label').textContent = 'NOW PLAYING'; $('breadcrumb').textContent = '';
-  $('menu-title').textContent = 'Now playing';
+  $('menu-title').textContent = tvCopy.nowPlaying;
   $('back').hidden = false; $('page-prev').hidden = true; $('page-next').hidden = true;
   $('menu-count').textContent = '';
   playerOrigin = 'content';
@@ -292,6 +331,7 @@ async function refreshPlayer() {
 function renderSources(focus = false) {
   const restoreFocus = focus || contentRoot().contains(document.activeElement);
   rememberView();
+  closePlaylist(false);
   sourceView = true; trackView = false; $('track-panel').hidden = true;
   renderArtistScene();
   $('home').classList.toggle('selected', false); $('now-playing').classList.toggle('selected', false);
@@ -363,14 +403,15 @@ async function ensurePrepared(item) {
   // Input preparation can reset the Yamaha's shared menu. Never use a stale index.
   const fresh = await client.list(Number(list.index || 0), browsingInput);
   const match = fresh.input === browsingInput && fresh.menu_layer === list.menu_layer && fresh.menu_name === list.menu_name && entries(fresh).find(v => v.index === item.index && v.text === item.text && v.attribute === item.attribute);
-  if (!match) { menuParents.length = 0; renderMenu(fresh, 0); throw new Error('The Yamaha menu changed. Choose your item again.'); }
+  if (!match) { menuParents.length = 0; renderMenu(fresh, 0); throw new Error(tvCopy.menuChanged); }
   return match;
 }
 
-async function activate(item, type) {
+async function activate(item, type, beforeControl = () => {}) {
   if (type === 'select') renderArtistScene([...menuParents.map(parent => parent.name), list.menu_name, item.text]);
   try {
     item = await ensurePrepared(item);
+    beforeControl();
     rememberView();
     const parent = { layer: list.menu_layer, name: list.menu_name, index: Number(list.index || 0), selected: { index: item.index, text: item.text, attribute: item.attribute }, count: Number(list.max_line || 0) };
     await client.control(type, item.index);
@@ -386,9 +427,159 @@ async function currentMenu() {
   const fresh = await client.list(Number(list.index || 0), browsingInput);
   if (fresh.input !== browsingInput || fresh.menu_layer !== list.menu_layer || fresh.menu_name !== list.menu_name || JSON.stringify(fresh.list_info) !== JSON.stringify(list.list_info)) {
     menuParents.length = 0; renderMenu(fresh, 0);
-    throw new Error('The Yamaha menu changed. Choose your item again.');
+    throw new Error(tvCopy.menuChanged);
   }
   return fresh;
+}
+
+// Search Yamaha's Deezer catalogue, using the same shared-menu guards as a
+// remote selection. Never infer a playable item or start music on an artist click.
+async function browsePlayingArtist(artist, album) {
+  const epoch = viewEpoch, candidate = client;
+  const active = () => {
+    if (epoch !== viewEpoch || candidate !== client) throw new Error(tvCopy.cancelled);
+  };
+  const label = value => String(value || '').trim().normalize('NFKC').toLocaleLowerCase();
+  const show = async (index = 0) => {
+    active(); const data = await client.list(index, 'deezer'); active(); renderMenu(data, 0); return data;
+  };
+  const find = async predicate => {
+    const first = list;
+    for (let page = 0; page < 32; page++) {
+      active();
+      if (list.menu_layer !== first.menu_layer || list.menu_name !== first.menu_name) throw new Error(tvCopy.menuChanged);
+      const match = entries(list).find(predicate);
+      if (match) return match;
+      const next = Number(list.index || 0) + 8;
+      if (next >= Number(list.max_line || 0)) break;
+      await show(next);
+    }
+    await show(0);
+  };
+  const select = async item => { active(); await activate(item, 'select', active); active(); };
+  if (!artist?.trim() || artist.length > 128) throw new Error(tvCopy.artistMissing);
+  if (album !== undefined && (!album.trim() || album.length > 128)) throw new Error(tvCopy.albumMissing);
+  if (!sources(features).some(source => source.id === 'deezer' && source.browse)) throw new Error(tvCopy.noDeezer);
+  // Preparation can reset Yamaha's menu, so do it before discovering the route.
+  if (!client.companion && features.zone?.find(zone => zone.id === 'main')?.func_list?.includes('prepare_input_change')) {
+    await client.request('main/prepareInputChange', { input: 'deezer' }); active();
+  }
+  browsingInput = 'deezer'; prepared = true; menuParents.length = 0;
+  await show();
+  for (let depth = 0; Number(list.menu_layer) > 0 && depth < 32; depth++) {
+    await currentMenu(); active(); await client.control('return'); await show();
+  }
+  if (Number(list.menu_layer) !== 0) throw new Error(tvCopy.noHome);
+  let search = await find(item => item.search || (item.browse && label(item.text) === 'search'));
+  for (let depth = 0; search && !search.search && depth < 3; depth++) {
+    await select(search);
+    search = await find(item => item.search && /artist/i.test(item.text)) || await find(item => item.search || (item.browse && /^artists?$/i.test(item.text.trim())));
+  }
+  if (!search?.search) throw new Error(tvCopy.noSearch);
+  await ensurePrepared(search); active();
+  const parent = { layer: list.menu_layer, name: list.menu_name, index: Number(list.index || 0), selected: search, count: Number(list.max_line || 0) };
+  await client.search(search.index, artist); active(); menuParents.push(parent); await show();
+  const category = !isArtistFolder(list.menu_name) && await find(item => item.browse && /^artists?$/i.test(item.text.trim()));
+  if (category) await select(category);
+  const match = await find(item => item.browse && label(item.text) === label(artist));
+  if (match) await select(match);
+  else throw new Error(tvCopy.chooseArtist(artist));
+  if (album === undefined) return;
+  // Stay within this artist: different artists can have identically named albums.
+  const releases = { layer: list.menu_layer, name: list.menu_name };
+  const albumMatch = item => item.browse && label(item.text) === label(album);
+  let release = await find(albumMatch);
+  if (release) { await select(release); return; }
+  const visited = new Set();
+  for (let categoryCount = 0; categoryCount < 8; categoryCount++) {
+    const category = await find(item => item.browse && /album|single|\bep\b|\beps\b|compilation|other|release/i.test(item.text) && !visited.has(label(item.text)));
+    if (!category) break;
+    visited.add(label(category.text));
+    await select(category);
+    release = await find(albumMatch);
+    if (release) { await select(release); return; }
+    await currentMenu(); active(); await client.control('return'); active();
+    menuParents.pop(); await show();
+    if (list.menu_layer !== releases.layer || list.menu_name !== releases.name) throw new Error(tvCopy.menuChanged);
+  }
+  throw new Error(tvCopy.noAlbum(album));
+}
+
+function closePlaylist(restoreFocus) {
+  if ($('playlist-panel').hidden) return;
+  $('playlist-panel').hidden = true;
+  $('open-playlist').setAttribute('aria-expanded', 'false');
+  if (restoreFocus) focusControl($('open-playlist').disabled ? $('sources') : $('open-playlist'));
+}
+
+function renderPlaylist() {
+  const container = $('playlist-tracks'); container.textContent = '';
+  const tracks = playlist.tracks.filter(track => track.index >= playlistPage && track.index < playlistPage + 8);
+  for (const track of tracks) {
+    const row = document.createElement('li');
+    const number = document.createElement('span'); number.className = 'playlist-number'; number.textContent = String(track.index + 1);
+    const detail = document.createElement('div');
+    const title = document.createElement('strong'); title.textContent = track.title;
+    const subtitle = document.createElement('span'); subtitle.textContent = [track.artist, track.album].filter(Boolean).join(' · ');
+    detail.append(title, subtitle); row.append(number, detail);
+    if (track.index === playlist.playingIndex) {
+      row.setAttribute('aria-current', 'true');
+      const playing = document.createElement('span'); playing.className = 'playlist-playing'; playing.textContent = tvCopy.nowPlaying; row.append(playing);
+    }
+    container.append(row);
+  }
+  $('playlist-status').textContent = playlist.total ? tvCopy.range(playlistPage + 1, playlistPage + tracks.length, playlist.total) : tvCopy.empty;
+  $('playlist-prev').disabled = playlistPage === 0;
+  $('playlist-next').disabled = !tracks.length || playlistPage + tracks.length >= playlist.total;
+}
+
+async function loadPlaylist(index = 0, openAtPlaying = false) {
+  const candidate = client, epoch = viewEpoch;
+  const current = () => client === candidate && viewEpoch === epoch && trackView && !$('playlist-panel').hidden;
+  $('playlist-status').textContent = tvCopy.loading;
+  $('playlist-tracks').textContent = ''; playlist = undefined;
+  focusControl($('playlist-refresh'));
+  $('playlist-prev').disabled = true; $('playlist-next').disabled = true;
+  try {
+    const state = await playerState(candidate);
+    if (!current()) return;
+    renderPlayer(state.info, state.status); renderSound(state.status);
+    if (state.status.power === 'standby' || !sources(features).some(source => source.id === state.status.input && source.type === 'netusb')) {
+      $('playlist-status').textContent = tvCopy.noQueue;
+      return;
+    }
+    if (candidate.companion && !candidate.controller.state?.supportsQueueRead) {
+      $('playlist-status').textContent = tvCopy.updatePhone;
+      return;
+    }
+    const key = playlistContext;
+    let data = await candidate.playQueue(index);
+    if (!current() || key !== playlistContext) return;
+    // Some receivers return fewer tracks per read than the TV can display.
+    if (openAtPlaying) playlistPageSize = data.tracks.length || 8;
+    playlistPage = openAtPlaying && data.playingIndex !== null ? Math.floor(data.playingIndex / playlistPageSize) * playlistPageSize : index;
+    if (playlistPage >= data.total) playlistPage = 0;
+    if (data.total && !data.tracks.some(track => track.index === playlistPage)) data = await candidate.playQueue(playlistPage);
+    if (!current() || key !== playlistContext) return;
+    // Another controller can replace the queue between the two reads.
+    if (playlistPage && playlistPage >= data.total) {
+      playlistPage = 0; data = await candidate.playQueue(0);
+      if (!current() || key !== playlistContext) return;
+    }
+    playlist = data; playlistKey = key; renderPlaylist();
+  } catch {
+    if (current()) $('playlist-status').textContent = tvCopy.unavailable;
+  } finally {
+    if (current() && $('playlist-panel').contains(document.activeElement)) {
+      $('playlist-panel').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+}
+
+function pagePlaylist(direction) {
+  if (!playlist || playlistKey !== playlistContext) return;
+  const index = direction > 0 ? playlistPage + playlist.tracks.length : Math.max(0, playlistPage - playlistPageSize);
+  if (index !== playlistPage && index < playlist.total) return loadPlaylist(index);
 }
 
 async function pageMenu(direction) {
@@ -398,7 +589,7 @@ async function pageMenu(direction) {
   const page = await client.list(start, browsingInput);
   if (page.input !== fresh.input || page.menu_layer !== fresh.menu_layer || page.menu_name !== fresh.menu_name) {
     menuParents.length = 0; renderMenu(page, 0);
-    throw new Error('The Yamaha menu changed. Choose your item again.');
+    throw new Error(tvCopy.menuChanged);
   }
   renderMenu(page, start);
 }
@@ -446,6 +637,7 @@ async function adjacentArtist(direction, selected) {
 
 async function back() {
   if (!$('overlay').hidden) { closeDialog(); return; }
+  if (trackView && !$('playlist-panel').hidden) { closePlaylist(true); return; }
   if (trackView) { ++viewEpoch; if (trackOrigin === 'sources' || !list) renderSources(true); else renderMenu(list, null); return; }
   if (sourceView && list) { ++viewEpoch; renderMenu(list, null); return; }
   if (busy) return;
@@ -463,8 +655,69 @@ async function back() {
   else message('You’re at the home menu.');
 }
 
-let companionSearch, pendingPair, pairingAttempt = 0;
+let companionSearch, pendingPair, qrInvitation, qrSearchTimer, pairingAttempt = 0;
+function manualPairing(visible) {
+  for (const id of ['input-label', 'dialog-input', 'submit-dialog', 'companion-fields']) $(id).hidden = !visible;
+}
+async function finishQRPairing(url, invitation, attempt) {
+  client?.setActive?.(false);
+  if (client?.pending) throw new Error(tvCopy.wait);
+  $('retry-qr').hidden = true;
+  $('pairing-qr').hidden = true;
+  $('qr-status').textContent = tvCopy.tvQRConnecting;
+  try {
+    if (!pendingPair) {
+      const pending = await pairFrame(url, invitation);
+      if (attempt !== pairingAttempt || $('overlay').hidden) return;
+      pendingPair = { ...pending, url };
+    }
+    rememberPairingMode();
+    const pairing = await pendingPair.confirm();
+    // A closed dialog must still remember a completed save, without changing its screen.
+    saveMode('companion');
+    if (attempt !== pairingAttempt || $('overlay').hidden) return;
+    $('qr-status').textContent = tvCopy.tvQRSaved;
+    await connect(pairing.receiver, false, pairing, true);
+  } catch (error) {
+    if (attempt === pairingAttempt && !$('overlay').hidden) $('retry-qr').hidden = false;
+    throw error;
+  }
+}
+async function searchQRPhone(attempt) {
+  if (attempt !== pairingAttempt || !qrInvitation || $('overlay').hidden) return;
+  if (qrInvitation.expires <= Date.now()) { $('qr-status').textContent = tvCopy.tvQRExpired; $('pairing-qr').removeAttribute('src'); return; }
+  const search = new AbortController(); companionSearch = search;
+  let phone, searchFailed = false;
+  try {
+    await findFrameCompanions(search.signal, device => {
+      if (attempt === pairingAttempt && qrInvitation && device.invitation === qrInvitation.id) { phone = device.url; search.abort(); }
+    });
+  } catch { searchFailed = true; }
+  finally { if (companionSearch === search) companionSearch = undefined; }
+  if (attempt !== pairingAttempt || $('overlay').hidden) return;
+  if (searchFailed) $('qr-status').textContent = tvCopy.tvQRSearchFailed;
+  if (phone && !busy) {
+    $('retry-qr').dataset.url = phone;
+    await action(() => finishQRPairing(phone, qrInvitation, attempt));
+  } else {
+    if (!searchFailed && qrInvitation.expires - Date.now() < 270000) $('qr-status').textContent = tvCopy.tvQRSlow;
+    qrSearchTimer = setTimeout(() => { void searchQRPhone(attempt); }, 2000);
+    qrSearchTimer?.unref?.();
+  }
+}
+function showPairingQR() {
+  stopCompanionSearch(); pendingPair = undefined; const attempt = ++pairingAttempt;
+  $('dialog-description').textContent = tvCopy.tvQRBody;
+  $('pairing-qr').hidden = true; $('qr-status').textContent = '';
+  manualPairing(false); $('retry-qr').hidden = true; $('dialog-error').textContent = '';
+  try {
+    const code = frameInvitation(savedHost()); qrInvitation = code.invitation;
+    $('pairing-qr').src = code.image; $('pairing-qr').hidden = false; $('qr-status').textContent = tvCopy.tvQRWaiting;
+    void searchQRPhone(attempt);
+  } catch (error) { $('dialog-error').textContent = error.message; }
+}
 function stopCompanionSearch() {
+  clearTimeout(qrSearchTimer); qrSearchTimer = undefined;
   companionSearch?.abort(); companionSearch = undefined;
   $('find-companions').textContent = 'Search again';
 }
@@ -483,7 +736,7 @@ async function searchCompanions() {
     });
     if (!controller.signal.aborted) {
       if (devices.length === 1 && $('dialog-input').value === 'http://') $('dialog-input').value = devices[0].url;
-      $('companion-discovery-status').textContent = devices.length ? 'Choose your phone, then compare the code on both screens.' : 'No phone found. Open Connect phone + TV on your iPhone, check Wi-Fi, or enter its address.';
+      $('companion-discovery-status').textContent = devices.length ? 'Choose your phone, then compare the code on both screens.' : 'No phone found. Open Connect phone + TV on your iPhone, check the home network, or enter its address.';
     }
   } catch {
     if (!controller.signal.aborted) $('companion-discovery-status').textContent = 'Local discovery unavailable. Enter the phone address, or check network permissions and search again.';
@@ -497,7 +750,7 @@ function openDialog(mode, item) {
   $('dialog-form').hidden = !['connect', 'companion', 'search'].includes(mode);
   $('help-sections').hidden = mode !== 'help';
   $('surface-options').hidden = mode !== 'theme';
-  heldArrow = undefined;
+  clearHeldArrow();
   $('exit-actions').hidden = mode !== 'exit';
   $('theme-options').hidden = mode !== 'theme';
   $('overlay').classList.toggle('theme-overlay', mode === 'theme');
@@ -511,16 +764,19 @@ function openDialog(mode, item) {
   $('dialog-input').placeholder = mode === 'search' ? 'What would you like to hear?' : '192.168.1.20';
   $('dialog-input').inputMode = mode === 'search' ? 'text' : 'decimal';
   $('submit-dialog').textContent = mode === 'search' ? 'Search' : 'Connect';
+  $('qr-pairing').hidden = mode !== 'companion';
+  for (const id of ['input-label', 'dialog-input', 'submit-dialog']) $(id).hidden = false;
   $('companion-fields').hidden = mode !== 'companion';
   $('pair-companion').hidden = mode !== 'connect';
   $('takeover-menu').hidden = !client?.companion || mode !== 'connect';
   if (mode === 'companion') {
-    $('dialog-title').textContent = 'Connect phone + TV';
-    $('dialog-description').textContent = 'Open Connect phone + TV on your iPhone and connect Yamaha. Choose the phone below. Compare and approve the six digits on both screens. No computer needed.';
-    $('input-label').textContent = 'Phone address';
+    $('dialog-title').textContent = tvCopy.connectPhone;
+    $('input-label').textContent = tvCopy.address;
     $('dialog-input').value = 'http://'; $('dialog-input').placeholder = 'http://192.168.1.10:8095'; $('dialog-input').inputMode = 'url';
-    $('submit-dialog').textContent = 'Pair'; $('pairing-code').textContent = '';
-    void searchCompanions();
+    $('refresh-qr').textContent = tvCopy.newQRCode;
+    $('manual-pairing').textContent = tvCopy.manualPairing;
+    $('retry-qr').textContent = tvCopy.tvQRSave;
+    showPairingQR();
   }
   $('use-demo').hidden = mode !== 'connect';
   if (mode === 'exit') {
@@ -529,18 +785,19 @@ function openDialog(mode, item) {
   }
   if (mode === 'theme') {
     $('dialog-title').textContent = 'Appearance';
-    $('dialog-description').textContent = 'Glass layers song titles over the artwork. Choose a surface and a theme.';
+    $('dialog-description').textContent = tvCopy.appearance;
   }
   if (mode === 'help') {
     $('dialog-title').textContent = 'Help';
     $('dialog-description').textContent = 'Remote controls, playback and your connection.';
   }
-  (mode === 'help' ? $('close-dialog') : mode === 'theme' ? $(`theme-${document.documentElement.dataset.theme}`) : mode === 'exit' ? $('cancel-exit') : $('dialog-input')).focus();
+  (mode === 'help' ? $('close-dialog') : mode === 'theme' ? $(`theme-${document.documentElement.dataset.theme}`) : mode === 'exit' ? $('cancel-exit') : mode === 'companion' ? $('refresh-qr') : $('dialog-input')).focus();
 }
 
 function closeDialog() {
+  qrInvitation = undefined; $('pairing-qr').removeAttribute('src');
   stopCompanionSearch(); pendingPair = undefined; ++pairingAttempt;
-  client?.setActive?.(true);
+  client?.setActive?.(document.visibilityState === 'visible');
   $('overlay').hidden = true;
   if (visibleControls().includes(priorFocus)) priorFocus.focus();
   else if (trackView) $('sources').focus();
@@ -554,15 +811,25 @@ function saveMode(mode) {
   try { localStorage.setItem('mosaicast-mode', mode); } catch { /* The current selection still works for this session. */ }
 }
 
+function rememberPairingMode() {
+  saveMode('companion');
+  if (savedMode() !== 'companion') throw new Error(tvCopy.saveFailed);
+}
+
 function savedHost() {
   let host;
   try { host = localStorage.getItem('yamaha-host'); } catch { /* Use the optional install preset. */ }
   return privateIPv4(host) ? host : bundledYamahaHost;
 }
 
-async function connect(host, demo = false, pairing) {
+async function connect(host, demo = false, pairing, newlyPaired = false) {
   const candidate = pairing ? new FrameCompanion(pairing) : new MusicCast(demo ? '10.0.0.1' : host, demo ? demoTransport() : transport);
+  connectingClient = candidate;
+  candidate.setActive?.(document.visibilityState === 'visible');
   try {
+  // Completing an explicit new pairing includes its first read-only refresh.
+  // Restores and uncertain operations still require the existing Refresh action.
+  if (newlyPaired) await candidate.reconcile();
   const device = await candidate.request('system/getDeviceInfo');
   const capabilities = await candidate.request('system/getFeatures');
   const available = sources(capabilities);
@@ -571,7 +838,7 @@ async function connect(host, demo = false, pairing) {
   const state = await playerState(candidate, capabilities, status);
   const initial = available.find(item => item.id === 'deezer' && item.browse);
   let menu, menuError;
-  if (initial) { try { menu = await candidate.list(0, initial.id); } catch (error) { menuError = error.message; } }
+  if (initial && !newlyPaired) { try { menu = await candidate.list(0, initial.id); } catch (error) { menuError = error.message; } }
   if (status.power === 'standby' && menu && !Number(menu.max_line)) menu = undefined;
   $('source-error').textContent = menuError ? `Deezer menu unavailable: ${menuError}` : '';
   stopCompanionWatch?.();
@@ -612,10 +879,21 @@ async function connect(host, demo = false, pairing) {
   closeDialog();
   (menu ? $('menu') : $('source-list')).querySelector('button:not(:disabled)')?.focus();
   } catch (error) { if (candidate !== client) candidate.close?.(); throw error; }
+  finally { if (connectingClient === candidate) connectingClient = undefined; }
 }
 
 $('find-companions').onclick = () => { if (companionSearch) stopCompanionSearch(); else void searchCompanions(); };
 $('pair-companion').onclick = () => openDialog('companion');
+$('refresh-qr').onclick = showPairingQR;
+$('manual-pairing').onclick = () => {
+  stopCompanionSearch(); qrInvitation = undefined; pendingPair = undefined; ++pairingAttempt;
+  $('retry-qr').hidden = true; $('pairing-qr').removeAttribute('src'); $('pairing-qr').hidden = true;
+  $('qr-status').textContent = ''; $('dialog-error').textContent = '';
+  $('dialog-description').textContent = tvCopy.manualInstructions;
+  $('submit-dialog').textContent = tvCopy.pair; $('pairing-code').textContent = '';
+  manualPairing(true); $('dialog-input').focus(); void searchCompanions();
+};
+$('retry-qr').onclick = () => action(() => finishQRPairing($('retry-qr').dataset.url, qrInvitation, pairingAttempt));
 $('continue-menu').onclick = () => {
   const input = $('continue-menu').dataset.input;
   if (!input || !client?.companion) return;
@@ -661,18 +939,20 @@ $('dialog-form').onsubmit = event => {
       if (!pendingPair || pendingPair.url !== value) {
         // Stop standalone writes before granting the phone ownership.
         client?.setActive?.(false);
-        if (client?.pending) throw new Error('Wait for the current Yamaha operation to finish.');
+        if (client?.pending) throw new Error(tvCopy.wait);
         const attempt = ++pairingAttempt;
         const pending = await pairFrame(value);
         if (attempt !== pairingAttempt || $('overlay').hidden) return;
         pendingPair = { ...pending, url: value };
         $('pairing-code').textContent = pending.comparison;
-        $('dialog-description').textContent = 'Approve this same six-digit code on your iPhone, then choose The codes match here. If they differ, close and pair again.';
-        $('submit-dialog').textContent = 'The codes match';
+        $('dialog-description').textContent = tvCopy.confirmInstructions;
+        $('submit-dialog').textContent = tvCopy.codesMatch;
         return;
       }
       const attempt = pairingAttempt;
+      rememberPairingMode();
       const pairing = await pendingPair.confirm();
+      saveMode('companion');
       if (attempt !== pairingAttempt || $('overlay').hidden) return;
       await connect(pairing.receiver, false, pairing);
     } else await connect(value);
@@ -690,6 +970,17 @@ for (const id of ['now-playing', 'open-track']) $(id).onclick = () => {
   ++viewEpoch; renderTrack();
   if (!busy && !client.companion) void action(() => refreshPlayer());
 };
+$('browse-artist').onclick = () => { const artist = sceneTrack.artist; void action(() => browsePlayingArtist(artist)); };
+$('browse-album').onclick = () => { const { artist, album } = sceneTrack; void action(() => browsePlayingArtist(artist, album)); };
+$('open-playlist').onclick = () => {
+  if (busy) return;
+  $('playlist-panel').hidden = false; $('open-playlist').setAttribute('aria-expanded', 'true');
+  void action(() => loadPlaylist(0, true));
+};
+$('playlist-refresh').onclick = () => action(() => loadPlaylist(0, true));
+$('playlist-close').onclick = () => closePlaylist(true);
+$('playlist-prev').onclick = () => action(() => pagePlaylist(-1));
+$('playlist-next').onclick = () => action(() => pagePlaylist(1));
 $('lyrics-up').onclick = () => { $('lyrics').scrollTop -= $('lyrics').clientHeight * .8; };
 $('lyrics-down').onclick = () => { $('lyrics').scrollTop += $('lyrics').clientHeight * .8; };
 $('sources').onclick = () => { ++viewEpoch; renderSources(true); };
@@ -835,10 +1126,35 @@ function moveFocus(dx, dy) {
   else if (dy > 0) { playerOrigin = zone; rememberView(); focusZone('player'); }
 }
 
+function clearHeldArrow() {
+  if (heldArrow) clearTimeout(heldArrow.timer);
+  heldArrow = undefined;
+}
+
+function scheduleHeldArrow(gesture, delay) {
+  gesture.timer = setTimeout(async () => {
+    if (heldArrow !== gesture) return;
+    if (document.visibilityState !== 'visible' || !$('overlay').hidden || sourceView || trackView || viewKey() !== gesture.view) { clearHeldArrow(); return; }
+    // Poll only while unrelated work finishes; never queue a navigation request.
+    if (busy || client.pending) { scheduleHeldArrow(gesture, 100); return; }
+    await action(async () => {
+      const direction = gesture.code === 37 || gesture.code === 38 ? -1 : 1;
+      await (gesture.horizontal ? pageMenu(direction) : adjacentArtist(direction, gesture.selected));
+      if (heldArrow !== gesture) return;
+      const nextView = viewKey();
+      if (nextView === gesture.view) return; // Stop at collection boundaries.
+      gesture.view = nextView;
+      gesture.selected = undefined;
+      // Schedule only after success. Errors stop this hold until key release.
+      scheduleHeldArrow(gesture, 800);
+    });
+  }, delay);
+}
+
 document.addEventListener('keydown', event => {
   const code = event.keyCode;
-  if (document.visibilityState !== 'visible') { heldArrow = undefined; return; }
-  if (![37, 38, 39, 40].includes(code)) heldArrow = undefined;
+  if (document.visibilityState !== 'visible') { clearHeldArrow(); pressedArrow = undefined; return; }
+  if (![37, 38, 39, 40].includes(code)) { clearHeldArrow(); pressedArrow = undefined; }
   const trackCommand = { 427: 'next', 428: 'previous' }[code];
   if (trackCommand) {
     if (document.visibilityState !== 'visible') return;
@@ -863,30 +1179,22 @@ document.addEventListener('keydown', event => {
     event.preventDefault(); controls[next]?.focus(); return;
   }
   if (!$('overlay').hidden && !visibleControls().includes(document.activeElement)) {
-    event.preventDefault(); (dialogMode === 'help' ? $('close-dialog') : dialogMode === 'theme' ? $(`theme-${document.documentElement.dataset.theme}`) : dialogMode === 'exit' ? $('cancel-exit') : $('dialog-input')).focus(); return;
+    event.preventDefault(); (dialogMode === 'help' ? $('close-dialog') : dialogMode === 'theme' ? $(`theme-${document.documentElement.dataset.theme}`) : dialogMode === 'exit' ? $('cancel-exit') : dialogMode === 'companion' ? $('refresh-qr') : $('dialog-input')).focus(); return;
   }
   if ([37, 38, 39, 40].includes(code)) {
     if (document.activeElement.tagName === 'INPUT' && (code === 37 || code === 39)) return;
     event.preventDefault();
     const now = event.timeStamp || Date.now();
-    if (!event.repeat) {
-      heldArrow = undefined;
+    const repeated = event.repeat || pressedArrow === code;
+    if (!repeated) {
+      clearHeldArrow(); pressedArrow = code;
       const horizontal = code === 37 || code === 39;
       if (!busy && $('overlay').hidden && !sourceView && !trackView && list && zoneFor(document.activeElement) === 'content' && (horizontal || isArtistFolder(list.menu_name) || artistParent())) {
-        heldArrow = { code, start: now, view: viewKey(), horizontal, selected: isArtistFolder(list.menu_name) ? entries(list).find(item => String(item.index) === String(document.activeElement.dataset.index)) : undefined };
+        heldArrow = { code, view: viewKey(), horizontal, selected: isArtistFolder(list.menu_name) ? entries(list).find(item => String(item.index) === String(document.activeElement.dataset.index)) : undefined };
+        scheduleHeldArrow(heldArrow, 550);
       }
-    } else if (heldArrow?.code === code) {
-      if (heldArrow.fired) return;
-      if (viewKey() !== heldArrow.view || !$('overlay').hidden) { heldArrow = undefined; return; }
-      if (now - heldArrow.start >= 550) {
-        heldArrow.fired = true;
-        const direction = code === 37 || code === 38 ? -1 : 1;
-        const { horizontal, selected } = heldArrow;
-        action(() => horizontal ? pageMenu(direction) : adjacentArtist(direction, selected));
-      }
-      return;
-    }
-    if (event.repeat && code === lastArrow && now - lastArrowTime < 110) return;
+    } else if (heldArrow?.code === code) return;
+    if (repeated && code === lastArrow && now - lastArrowTime < 110) return;
     lastArrow = code; lastArrowTime = now;
     moveFocus(code === 37 ? -1 : code === 39 ? 1 : 0, code === 38 ? -1 : code === 40 ? 1 : 0); return;
   }
@@ -900,8 +1208,22 @@ document.addEventListener('keydown', event => {
   else if ({ 19: 'pause', 413: 'stop', 10232: 'previous', 10233: 'next' }[code]) { event.preventDefault(); playback({ 19: 'pause', 413: 'stop', 10232: 'previous', 10233: 'next' }[code]); }
 });
 
-document.addEventListener('keyup', event => { if (heldArrow?.code === event.keyCode) heldArrow = undefined; });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') stopCompanionSearch(); heldArrow = undefined; client?.setActive?.(document.visibilityState === 'visible'); });
+document.addEventListener('keyup', event => { if (pressedArrow === event.keyCode) { clearHeldArrow(); pressedArrow = undefined; } });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') updateRoomClock();
+  if (document.visibilityState !== 'visible') {
+    stopCompanionSearch();
+    if (qrInvitation) {
+      ++pairingAttempt; pendingPair = undefined; qrInvitation = undefined;
+      $('pairing-qr').removeAttribute('src'); $('retry-qr').hidden = true;
+      $('qr-status').textContent = tvCopy.tvQRExpired;
+    }
+  }
+  clearHeldArrow(); pressedArrow = undefined;
+  const active = document.visibilityState === 'visible';
+  client?.setActive?.(active);
+  if (connectingClient !== client) connectingClient?.setActive?.(active);
+});
 
 if (globalThis.tizen?.tvinputdevice) {
   try { tizen.tvinputdevice.registerKeyBatch(['MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaStop', 'MediaTrackPrevious', 'MediaTrackNext']); }
@@ -925,10 +1247,12 @@ setInterval(() => {
   }
 }, 10000);
 
-const initialMode = savedMode();
-const initialPairing = initialMode === 'companion' ? savedCompanion() : undefined;
+let initialMode = savedMode(), initialPairing, pairingLoadError;
+try { if (initialMode !== 'demo' && initialMode !== 'direct') { initialPairing = savedCompanion(); if (initialPairing) initialMode = 'companion'; } }
+catch (error) { pairingLoadError = error; }
 const initialHost = initialMode === 'demo' ? '' : initialMode === 'companion' ? initialPairing?.receiver : savedHost();
 await action(async () => {
+  if (pairingLoadError) { await connect('', true); throw pairingLoadError; }
   if (!initialHost) { await connect('', true); return; }
   try { await connect(initialHost, false, initialPairing); }
   catch (error) {
@@ -937,8 +1261,8 @@ await action(async () => {
     throw error;
   }
 });
-if ((initialHost || initialMode === 'companion') && isDemo) {
+if ((initialHost || initialMode === 'companion' || pairingLoadError) && isDemo) {
   const error = $('message').textContent;
   openDialog('connect');
-  $('dialog-error').textContent = initialMode === 'companion' ? 'Phone + TV connection unavailable. Check Wi-Fi and pairing. Standalone mode requires an explicit connection.' : `Could not reconnect to Yamaha. ${error}`;
+  $('dialog-error').textContent = initialMode === 'companion' ? 'Phone + TV connection unavailable. Check the home network and pairing. Standalone mode requires an explicit connection.' : `Could not reconnect to Yamaha. ${error}`;
 }

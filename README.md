@@ -1,10 +1,15 @@
 # Mosaicast · MosAIcast
 
-An independent, open-source MusicCast controller for iOS and Android, built in
-TypeScript. The aim is a fast, clear listening experience with English and
-Ukrainian, discovered device capabilities, and clear error recovery.
+Choose music on your phone or Samsung Frame and let your Yamaha MusicCast
+receiver play it. Mosaicast is an independent, open-source controller for iOS,
+Android and Samsung Tizen. An iPhone and TV can share one receiver over the home
+network without leaving a computer running.
 
-**Status: early live controller with a separate demo. Not yet a store release.**
+Try the [demo in English or Ukrainian](docs/screenshots/README.md), read the
+[iPhone beta notes](docs/testflight.md), or [set up the TV](apps/frame/README.md).
+
+## Listening
+
 Find a Yamaha on the phone's local network, or connect by private IPv4 to read its main-zone status,
 capabilities and track metadata, and control power, volume, mute, input and
 network/USB playback. Available controls and volume limits come from the device.
@@ -34,19 +39,22 @@ packages/design/      Theme, spacing, and radius tokens
 docs/design/         Design prompts, user feedback, and prototype intake
 ```
 
-The iPhone and Samsung Frame share one Yamaha through [direct app coordination](docs/companion.md).
-For work in the separate Samsung TV repository, use the [integration handoff](docs/samsung-frame-handoff.md).
-No computer is needed while listening. With both apps open, the phone coordinates;
-after the phone closes, the TV can take over after a recovery interval and Refresh.
-The TV automatically discovers the phone, and pairing compares digits on both screens.
-A paired phone can take control when the TV is closed through an explicit action.
-Navigation, focus and themes stay local. Standalone and demo modes remain available.
-A new native iPhone build is required; Expo Go and build 7 lack this integration.
+## Listening on the TV
 
-The pending mobile work from the 2026-10-17 handoff has been restored. The TV source
-was imported with the owner's authorization; see [provenance](docs/frame-provenance.md).
-Automated integration checks do not establish physical iPhone/Frame compatibility.
-The simultaneous hardware checks and signed packages remain required before release.
+Open **Connect phone + TV** on both screens and scan the TV code on your iPhone.
+[Pairing instructions](docs/companion.md) also cover manual setup and recovery.
+While both apps are open, the iPhone coordinates playback. If the phone closes,
+the TV can take over after a recovery interval and **Refresh**. Each screen keeps
+its own navigation and appearance. Standalone and demo modes remain available.
+
+In **Now playing**, choose the artist or album to look it up in the receiver’s
+Deezer menu. **Current playlist** shows the receiver’s queue when the active
+source and firmware provide it. While the phone coordinates, this requires a
+phone build that supports playlist reads. The feature never edits the queue.
+
+See the [integration notes](docs/samsung-frame-handoff.md) and
+[Frame Music provenance](docs/frame-provenance.md). The latest changes still
+need testing together on a physical iPhone, Samsung TV and receiver.
 
 ## Start
 

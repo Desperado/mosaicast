@@ -8,30 +8,30 @@ the audio through its existing accounts.
 
 ## Pair once
 
-1. Install a new iPhone native build containing `MosaicastPeer` and SecureStore,
-   and the newly built TV app. Expo Go, the web phone preview and existing iPhone
-   build 7 do not contain the native listener.
-2. Put iPhone, TV and Yamaha on the same private Wi-Fi network. On iPhone choose
-   **Connection → Connect phone + TV**, enter Yamaha's private IPv4 address and
-   connect. Leave the phone app open; its local address appears on screen.
-3. On TV choose **Connection → Connect phone + TV**. It automatically searches
-   for the phone. Choose its address, or enter `http://PHONE_IP:8095` manually.
-4. Compare the six digits on both screens. Approve on the phone, then confirm on
-   the TV only if they match. Choose Refresh before sending device commands.
+1. Use a native iPhone build with MosaicastPeer, SecureStore and QR scanning.
+   Expo Go and the web preview lack the native listener. Install the updated
+   Frame app. Connect the iPhone by Wi-Fi and the TV and Yamaha by Wi-Fi or
+   Ethernet on the same home network.
+2. On TV, open **Connection → Connect phone + TV**. On iPhone, open **Connect
+   phone + TV → Scan TV QR code**. Allow local network and camera access.
+   Scan the TV code. Enter Yamaha’s private IPv4 address if prompted.
+3. Keep both apps open until the connection is saved. If the code expires,
+   choose **New QR code**. Use **Refresh** before sending commands.
 
-### Mobile QR support (build 12)
+For manual pairing, choose **Connect using an address** on both devices.
+Enter Yamaha’s address on the phone and select or enter the displayed phone
+address on TV. Compare all six digits before approving on iPhone and confirming
+on TV. Cancel if the digits differ.
 
-The mobile connection screen now opens phone + TV setup as its primary action.
-On an updated TV that displays a pairing QR, choose **Scan TV QR code** on iPhone.
-The camera runs only while that screen is open. Allow camera access when asked.
-If the code does not include Yamaha's address, enter its private IPv4 address
-before finishing. Keep both apps open until the TV confirms saving.
+## Current playlist
 
-This change updates the mobile app and its shared protocol only. The TV app in
-this repository still uses the address-and-digits steps above; choose **Connect
-using an address** on iPhone for that version. QR display and reliable TV storage
-must be added to the TV app separately. Mobile support does not fix a failing
-Tizen Key Manager write.
+Open **Now playing → Current playlist** on TV. The read-only queue uses
+`netusb/getPlayQueue`, which some inputs and firmware do not expose. Each page
+has up to eight tracks. Viewing it keeps the other screen’s browse menu intact.
+If the coordinating iPhone lacks playlist support, update its Mosaicast build.
+Other controls remain available. A changed track requires **Refresh playlist**.
+
+## Pairing protocol
 
 The QR invitation contains a random ID and 256-bit secret, expires after five
 minutes, and is accepted only after a deliberate scan. The phone publishes its
