@@ -57,7 +57,7 @@ export class MusicCastClient implements Controller {
     finally { this.operating = false; }
   }
 
-  read(): Promise<Snapshot> { return this.operation(() => this.readSnapshot()); }
+  read(scope?: 'playback'): Promise<Snapshot> { return this.operation(() => this.readSnapshot(scope)); }
 
   playQueue(index = 0) {
     return this.operation(async () => {
@@ -69,13 +69,16 @@ export class MusicCastClient implements Controller {
     });
   }
 
-  private async readSnapshot(): Promise<Snapshot> {
+  private async readSnapshot(scope?: 'playback'): Promise<Snapshot> {
     if (!this.features) {
       const device = await this.request('system/getDeviceInfo');
       this.model = typeof device.model_name === 'string' ? device.model_name.slice(0, 80) : 'Yamaha';
       await this.capabilities();
     }
-    return this.snapshot(parseStatus(await this.request('main/getStatus')));
+    const status = parseStatus(await this.request('main/getStatus'));
+    // Avoid reloading the headphone list on every volume change or playback tick.
+    const bluetooth = scope === 'playback' && status.power === 'on' ? this.lastSnapshot?.bluetooth : undefined;
+    return this.snapshot(status, bluetooth);
   }
 
   private async readBluetooth(): Promise<BluetoothState> {

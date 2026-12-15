@@ -8,6 +8,29 @@ its binary cannot be uploaded to TestFlight.
 
 [Public TestFlight invitation](https://testflight.apple.com/join/R2UfdCSH)
 
+On 2026-12-15, Xcode 27.1 produced a local **0.1.0 (27)** archive with
+foreground receiver updates and saved Yamaha devices. Signature verification
+passed and the app and 11 embedded frameworks have matching arm64 dSYMs.
+On 2026-12-16, TestFlight showed build 27 as **Testing** for both Mosaicast
+Public Beta and Mosaicast Team. Test event delivery with a physical iPhone
+and Yamaha, including a change from another remote and a background/resume cycle.
+
+On 2026-12-15, Xcode 27.1 successfully uploaded **0.1.0 (26)** with the
+iOS 27.1 SDK. This build retains the scene delegate fix and updates discovery,
+reconnection, playback controls and settings. The archive includes matching
+arm64 dSYMs for Mosaicast and all 11 embedded frameworks. Check processing,
+export compliance and group access in [TestFlight](https://appstoreconnect.apple.com/apps/6823949587/testflight/ios)
+before announcing availability.
+
+On 2026-12-15, EAS Submit uploaded **0.1.0 (24)** with the iOS 26.5 SDK.
+Xcode 27.1 then uploaded **0.1.0 (25)** directly with the iOS 27.1 SDK.
+Both builds register `EXExpoAppSceneDelegate` to fix the iOS 27 launch crash.
+Apple marked both uploads valid on December 15. Both showed **Missing Export
+Compliance** for internal and external testing. Check [TestFlight](https://appstoreconnect.apple.com/apps/6823949587/testflight/ios)
+for the current declaration and tester access before announcing the update.
+Build 25 has matching Mosaicast symbols. Xcode reported missing dSYMs for
+`React`, `ReactNativeDependencies`, `hermesvm` and `ExpoCameraBarcodeScanning`.
+
 On 2026-10-18, **0.1.0 (23)** was uploaded and submitted for external beta
 review. Its recorded status was **Waiting for Review**. The Mosaicast Public
 Beta group had a public link, and the Mosaicast Team internal group had build
@@ -38,6 +61,10 @@ editable vector source alongside it. It follows the existing app mark and dark
 design tokens. The PNG is an opaque 1024 × 1024 square; iOS applies its own mask.
 
 ## Subsequent builds
+
+Build 23 crashes at launch on iOS 27.2.1 because it lacks a UIKit scene
+manifest. The fix requires a new native build. Before assigning it to testers,
+verify a cold launch, a relaunch and opening a pairing link on iOS 27.
 
 Build 23 was built locally with EAS and uploaded through EAS Submit after the
 cloud build quota was reached. Store signing and submission are configured.

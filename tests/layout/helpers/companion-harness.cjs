@@ -6,9 +6,10 @@ const path = require('node:path');
 exports.companionHarness = async () => {
   const root = path.resolve(__dirname, '../../..');
   const stubs = {
-    'react-native': `export * from 'react-native-web'; import {Platform as WebPlatform, View} from 'react-native-web'; export const Platform = {...WebPlatform, OS: window.testPlatform || 'ios'}; export const InputAccessoryView = View;`,
+    // The QR scenarios run with the software keyboard and its iOS toolbar closed.
+    'react-native': `export * from 'react-native-web'; import {Platform as WebPlatform} from 'react-native-web'; export const Platform = {...WebPlatform, OS: window.testPlatform || 'ios'}; export const InputAccessoryView = () => null;`,
     'react-native-safe-area-context': `export {View as SafeAreaView} from 'react-native-web'; export const useSafeAreaInsets = () => ({top:0,bottom:0,left:0,right:0});`,
-    'expo-router': `import {useEffect} from 'react'; export const useFocusEffect = callback => useEffect(callback, [callback]); export const router = {canGoBack:()=>false, replace:()=>{}};`,
+    'expo-router': `import {useEffect} from 'react'; export const Stack = {Screen: () => null}; export const useFocusEffect = callback => useEffect(callback, [callback]); export const router = {canGoBack:()=>false, replace:()=>{}};`,
     'expo-camera': `export const useCameraPermissions = () => [{granted:true}, async()=>({granted:true})];`,
     '../components/qr-scanner': `import {View} from 'react-native'; export const QRScanner = ({onScan,onError}) => { window.testScan = onScan; window.cameraFails = onError; return <View style={{height:300}}/>; };`,
     './icon': `export const Icon = () => null;`,

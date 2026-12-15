@@ -57,7 +57,7 @@ devices, show updating/uncertain states, and label Yamaha volume as speaker volu
 Headphone volume is adjusted on the headphones. Phone-local hidden headphone
 preferences are not receiver pairing removal and are not synchronized to the TV.
 
-The 30-second idle cadence and bounded three-second requested-search cadence
+The 30-second idle Bluetooth list interval and bounded three-second search interval
 apply to direct phone mode. Shared mode retains its two-second coordinator
 receiver updates; standalone TV polling retains its existing behavior.
 

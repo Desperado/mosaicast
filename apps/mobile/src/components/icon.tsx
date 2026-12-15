@@ -1,14 +1,16 @@
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import type { ColorValue } from 'react-native';
 
-export type IconName = 'listen' | 'rooms' | 'connection' | 'settings' | 'refresh' | 'power' | 'back' | 'chevron' | 'close' | 'plus' | 'minus' | 'play' | 'pause' | 'previous' | 'next' | 'volume' | 'muted' | 'check' | 'music' | 'radio';
+export type IconName = 'listen' | 'rooms' | 'connection' | 'settings' | 'refresh' | 'power' | 'back' | 'forward' | 'search' | 'chevron' | 'close' | 'plus' | 'minus' | 'play' | 'pause' | 'previous' | 'next' | 'volume' | 'muted' | 'check' | 'music' | 'radio' | 'headphones';
 
 // Original geometric icons; no third-party icon artwork is bundled.
 export function Icon({ name, color, size = 22 }: { name: IconName; color: ColorValue; size?: number }) {
   const paths: Partial<Record<IconName, string>> = {
+    headphones: 'M3 15v-3a9 9 0 0 1 18 0v3M3 14h5v7H6a3 3 0 0 1-3-3ZM21 14h-5v7h2a3 3 0 0 0 3-3Z',
     radio: 'M4 7h16v14H4ZM6 7l12-5M7 11h10M15 15h2m-2 3h2',
     rooms: 'M3 10 12 3l9 7v11h-6v-7H9v7H3Z', connection: 'M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0Zm6 9v5',
     settings: 'M5 3v18M12 3v18M19 3v18M2 8h6m1 8h6m1-9h6', power: 'M12 2v10M6 5a9 9 0 1 0 12 0',
+    forward: 'm9 5 7 7-7 7', search: 'M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0',
     back: 'm15 5-7 7 7 7', chevron: 'm8 10 4 4 4-4', close: 'm6 6 12 12M18 6 6 18',
     plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', check: 'm5 12 4 4L19 6',
     refresh: 'M20 7v5h-5M20 12a8 8 0 1 0-2 6M20 7v5',

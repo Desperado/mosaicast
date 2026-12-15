@@ -1,10 +1,8 @@
 # Mobile layout validation
 
 Screens use available width and safe-area insets, rather than model-name checks.
-The shared screen fills the available height. Headers and page actions stay
-outside collection scrolling, so navigation never disappears with a list.
-Standard-size controls fit without scrolling; source lists and browse results
-scroll within the remaining space. Larger native accessibility text enables
+The shared screen fills the available height. Native navigation headers stay visible above scrollable forms and lists.
+The listening controls fit without scrolling at standard text sizes. Larger native accessibility text enables
 body scrolling to keep controls reachable. Tabs own the bottom safe area;
 standalone screens add that inset. Content is centered and capped at 600 logical
 pixels in portrait and 960 in landscape.
@@ -15,8 +13,8 @@ radio and volume controls stay reachable at standard text sizes. Pending reads
 and commands keep the same opacity and positions while blocking overlapping
 writes. Menu refresh retains displayed rows until replacement; failure clears
 invalid actions. Successful commands do not insert status text or move buttons. Technical guidance lives in Help/About dialogs; actionable
-errors open a dismissible dialog. Connection puts manual entry before discovery.
-iOS has a
+errors open a dismissible dialog. Connection offers local discovery first on mobile. Tapping a result connects directly.
+Manual entry stays available during search. iOS has a
 decimal keypad plus dot, Connect, and Close controls above the keyboard. Commas
 are normalized to dots; missing separators are never inferred.
 

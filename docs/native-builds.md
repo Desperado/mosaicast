@@ -185,7 +185,8 @@ cannot be installed on an iPhone. LAN access still needs real-device testing.
   another write. Test an unreachable device and Wi-Fi loss.
 - Leave the live screen idle: routine refreshes must not flash pending or disable
   controls. Tap a control during a slow automatic read; the command should run
-  once after that read succeeds. Check 30-second idle polling, offline backoff,
+  once after that read succeeds. Change track, volume, input and power from
+  another remote. Check iOS event updates, five-second fallback, offline backoff,
   and no periodic requests in the background, hidden web tabs, or demo rooms.
 - On a model reporting Bluetooth output, select a non-Bluetooth source, enable
   output, put headphones in pairing mode, search, connect and verify audio.
@@ -200,6 +201,9 @@ cannot be installed on an iPhone. LAN access still needs real-device testing.
   explicit retry, and restarting both apps without another scan.
 - Background and resume the app; check that state refreshes and no command is
   replayed. Relaunch and verify saved device mode, language, and appearance.
+- Discover two receivers and switch in Rooms. Try an offline receiver, relaunch
+  and confirm the last successful selection returns. Forget the selected
+  receiver and check it stays forgotten across a restart without stopping audio.
 - Switch to demo and verify it sends no requests to the Yamaha.
 
 Record phone OS, Yamaha model/firmware, build commit, and pass/fail results.
