@@ -83,7 +83,8 @@ async function launch(tizen, { storage = new Map(), storageUnavailable = false, 
     setInterval(callback) { const id = {}; intervals.set(id, callback); return id; }, clearInterval(id) { intervals.delete(id); },
     localStorage: {
       getItem(key) { if (storageUnavailable) throw new Error('Storage unavailable'); return storage.get(key) ?? null; },
-      setItem(key, value) { if (storageUnavailable) throw new Error('Storage unavailable'); storage.set(key, value); }
+      setItem(key, value) { if (storageUnavailable) throw new Error('Storage unavailable'); storage.set(key, value); },
+      removeItem(key) { storage.delete(key); }
     },
     fetch: async (_url, options) => {
       if (String(_url).includes(':8095/')) return (companionFetch || discoveryFetch)(_url, options);
@@ -1327,15 +1328,24 @@ test('leaving shared setup cancels all discovery probes and ignores late results
   assert.equal(app.nodes.get('overlay').hidden, true);
 });
 
-for (const unavailable of [false, true]) test(`QR setup ${unavailable ? 'blocks phone confirmation when TV mode cannot persist' : 'pairs both devices and reconnects after TV restart'}`, async () => {
+for (const [scenario, description] of [
+  ['success', 'pairs both devices and reconnects after TV restart'],
+  ['tv', 'blocks phone confirmation when TV mode cannot persist'],
+  ['phone', 'keeps demo mode across a restart when the phone cannot save'],
+]) test(`QR setup ${description}`, async () => {
   const records = new Map(), storage = new Map(); let phoneRecord, phoneSaves = 0;
+  if (scenario === 'phone') storage.set('mosaicast-mode', 'demo');
   const state = { model: 'Fixture', features: { sources: [{ id: 'usb', name: 'USB', networkPlayer: true }], controls: [], connectivity: [] },
     status: { power: 'on', input: 'usb', volume: 10, mute: false }, track: {title: 'Paired song', playback: 'play'}, trackUnavailable: false };
   const coordinator = new shared.CompanionCoordinator({
     read: async () => state,
     playQueue: async index => ({start: index, total: 1, playingIndex: 0, tracks: [{index: 0, title: 'Paired song', artist: '', album: ''}]})
   }, 'fixture');
-  const phone = new shared.PhonePeerService('192.168.1.20', 'http://192.168.1.10:8095', coordinator, n => new Uint8Array(randomBytes(n)), undefined, async record => { phoneRecord = record; phoneSaves++; });
+  const phone = new shared.PhonePeerService('192.168.1.20', 'http://192.168.1.10:8095', coordinator, n => new Uint8Array(randomBytes(n)), undefined, async record => {
+    phoneSaves++;
+    if (scenario === 'phone') throw new Error('Storage unavailable');
+    phoneRecord = record;
+  });
   const missing = () => Object.assign(new Error('Missing'), { name: 'NotFoundError' });
   const tizen = { systeminfo: { getPropertyValue(property, success) {
     success(property === 'NETWORK' ? { networkType: 'ETHERNET' } : { status: 'CONNECTED', ipAddress: '192.168.1.30' });
@@ -1348,11 +1358,11 @@ for (const unavailable of [false, true]) test(`QR setup ${unavailable ? 'blocks 
     const value = String(url).includes('192.168.1.10:') ? await phone.handle(options.method || 'GET', new URL(url).pathname, options.body ? JSON.parse(options.body) : undefined) : {};
     return { ok: true, headers: { get: () => null }, text: async () => JSON.stringify(value) };
   };
-  const app = await launch(tizen, { storage, storageUnavailable: unavailable, companionFetch,
+  const app = await launch(tizen, { storage, storageUnavailable: scenario === 'tv', companionFetch,
     onInvitation: code => phone.acceptInvitation(code.text) });
   app.nodes.get('settings').click(); app.nodes.get('pair-companion').click();
   for (let i = 0; i < 8; i++) await app.settle();
-  if (unavailable) {
+  if (scenario === 'tv') {
     assert.equal(phoneSaves, 0); assert.equal(records.size, 0);
     assert.match(app.nodes.get('dialog-error').textContent, /Could not save/);
     assert.equal(app.nodes.get('retry-qr').hidden, false);
@@ -1362,6 +1372,15 @@ for (const unavailable of [false, true]) test(`QR setup ${unavailable ? 'blocks 
       assert.equal(phoneSaves, 0); assert.equal(records.size, 0);
     }
     app.nodes.get('close-dialog').click();
+  } else if (scenario === 'phone') {
+    assert.equal(phoneSaves, 1);
+    assert.equal(app.nodes.get('retry-qr').hidden, false);
+    assert.equal(storage.get('mosaicast-mode'), 'demo');
+    app.nodes.get('close-dialog').click();
+    const restarted = await launch(tizen, { storage, companionFetch });
+    assert.equal(restarted.nodes.get('overlay').hidden, true);
+    assert.equal(restarted.nodes.get('device-name').textContent, 'Preview mode');
+    assert.equal(restarted.calls.length, 0);
   } else {
     assert.equal(phoneSaves, 1); assert.equal(records.size, 1);
     assert.equal(storage.get('mosaicast-mode'), 'companion');

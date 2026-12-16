@@ -671,10 +671,7 @@ async function finishQRPairing(url, invitation, attempt) {
       if (attempt !== pairingAttempt || $('overlay').hidden) return;
       pendingPair = { ...pending, url };
     }
-    rememberPairingMode();
-    const pairing = await pendingPair.confirm();
-    // A closed dialog must still remember a completed save, without changing its screen.
-    saveMode('companion');
+    const pairing = await confirmPairing(pendingPair);
     if (attempt !== pairingAttempt || $('overlay').hidden) return;
     $('qr-status').textContent = tvCopy.tvQRSaved;
     await connect(pairing.receiver, false, pairing, true);
@@ -811,9 +808,21 @@ function saveMode(mode) {
   try { localStorage.setItem('mosaicast-mode', mode); } catch { /* The current selection still works for this session. */ }
 }
 
-function rememberPairingMode() {
+async function confirmPairing(pending) {
+  // Check storage before asking the phone to commit. A failed pairing must
+  // leave the TV's previous startup mode intact, even across a restart.
+  const probe = 'mosaicast-mode-test';
+  try {
+    localStorage.setItem(probe, 'companion');
+    const writable = localStorage.getItem(probe) === 'companion';
+    localStorage.removeItem(probe);
+    if (!writable) throw new Error();
+  } catch { throw new Error(tvCopy.saveFailed); }
+  const pairing = await pending.confirm();
+  // A closed dialog must still remember a completed save.
   saveMode('companion');
   if (savedMode() !== 'companion') throw new Error(tvCopy.saveFailed);
+  return pairing;
 }
 
 function savedHost() {
@@ -950,9 +959,7 @@ $('dialog-form').onsubmit = event => {
         return;
       }
       const attempt = pairingAttempt;
-      rememberPairingMode();
-      const pairing = await pendingPair.confirm();
-      saveMode('companion');
+      const pairing = await confirmPairing(pendingPair);
       if (attempt !== pairingAttempt || $('overlay').hidden) return;
       await connect(pairing.receiver, false, pairing);
     } else await connect(value);
