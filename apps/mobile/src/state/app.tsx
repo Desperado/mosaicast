@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocales } from 'expo-localization';
 import { themes } from '@mosaicast/design';
 import { translate, type TranslationKey } from '@mosaicast/i18n';
-import { BrowseError, demoController, DeviceSession, type BrowseAction, type DeviceState, type DiscoveredDevice, type Command, type Snapshot } from '@mosaicast/musiccast';
+import { BrowseError, demoController, type DemoSignal, DeviceSession, type BrowseAction, type DeviceState, type DiscoveredDevice, type Command, type Snapshot } from '@mosaicast/musiccast';
 import { PhoneCompanion, type PeerStatus } from './phone-companion';
 import { deviceController } from './device-controller';
 import { useHardwareVolume } from './hardware-volume';
@@ -283,10 +283,28 @@ function useAppState() {
   const locale = resolveLanguage(preferences.language, locales[0]?.languageCode);
   const theme = resolveAppearance(preferences.appearance, systemTheme);
   const real = activeRoom === 'device';
+  const demo = real ? undefined : controllers[activeRoom];
+  const scanning = !real && snapshots[activeRoom]?.tuner?.scanning;
+  useEffect(() => {
+    if (activeRoom === 'device' || !scanning) return;
+    const timer = setInterval(() => {
+      if (commandLocks.current.has(activeRoom)) return;
+      const next = controllers[activeRoom].advanceDemoScan();
+      setSnapshots(previous => ({ ...previous, [activeRoom]: next }));
+    }, 300);
+    return () => clearInterval(timer);
+  }, [activeRoom, controllers, scanning]);
+
+  function changeDemoSignal(signal: DemoSignal) {
+    if (activeRoom === 'device' || commandLocks.current.has(activeRoom) || scanning) return;
+    const next = controllers[activeRoom].setDemoSignal(signal);
+    setSnapshots(previous => ({ ...previous, [activeRoom]: next }));
+  }
+
   const hardwareVolumeUnavailable = useHardwareVolume(real && deviceState.phase === 'connected' && !deviceState.needsRefresh &&
     deviceState.snapshot?.status.power === 'on' && typeof deviceState.snapshot.status.volume === 'number' && !!deviceState.snapshot?.features.volumeRange &&
     deviceState.snapshot.features.controls.includes('volume'), session);
-  return { ready, preferences, savePreferences, retryLoadPreferences, resetPreferences, storageError, activeRoom, setActiveRoom, snapshots,
+  return { demoSignal: demo?.signal, changeDemoSignal, ready, preferences, savePreferences, retryLoadPreferences, resetPreferences, storageError, activeRoom, setActiveRoom, snapshots,
     snapshot: real ? deviceState.snapshot : snapshots[activeRoom], busy: real ? deviceState.busy : busy[activeRoom] ?? false,
     pendingCommand: real ? deviceState.pendingCommand : pendingCommands[activeRoom],
     refreshing: real && !!deviceState.refreshing,

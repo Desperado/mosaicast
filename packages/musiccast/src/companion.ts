@@ -46,6 +46,7 @@ export function validCommand(value: unknown): value is Command {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const c = value as Record<string, unknown>;
   if (Object.keys(c).length !== 2 || !('type' in c) || !('value' in c)) return false;
+  if (c.type === 'volume' && typeof c.value === 'number') return Number.isSafeInteger(c.value) && c.value >= 0;
   if (c.type === 'input') return typeof c.value === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(c.value);
   if (c.type === 'tunerPreset') return typeof c.value === 'number' && Number.isInteger(c.value) && c.value >= 1 && c.value <= 256;
   if (c.type === 'bluetoothConnect') return typeof c.value === 'string' && /^[\da-f]{12}$/i.test(c.value);

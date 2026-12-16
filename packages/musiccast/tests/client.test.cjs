@@ -19,7 +19,7 @@ function device(options = {}) {
     calls.push({ route, params: Object.fromEntries(url.searchParams), init });
     let result;
     if (route === 'system/getDeviceInfo') result = { model_name: 'Example Yamaha' };
-    else if (route === 'system/getFeatures') result = features();
+    else if (route === 'system/getFeatures') result = options.features ?? features();
     else if (route === 'main/getStatus') {
       if (acknowledged && ++confirmationReads <= (options.confirmationFailures || 0)) throw new TypeError('Simulated lost status reply');
       result = { ...status };
@@ -33,7 +33,10 @@ function device(options = {}) {
         if (route === 'main/setPower') status.power = url.searchParams.get('power');
         else if (route === 'main/setInput') status.input = url.searchParams.get('input');
         else if (route === 'main/setMute') status.mute = url.searchParams.get('enable') === 'true';
-        else if (route === 'main/setVolume') status.volume += url.searchParams.get('volume') === 'up' ? 1 : -1;
+        else if (route === 'main/setVolume') {
+          const level = url.searchParams.get('volume');
+          status.volume = level === 'up' ? status.volume + 1 : level === 'down' ? status.volume - 1 : Number(level);
+        }
         else if (route === 'netusb/setPlayback') playback = url.searchParams.get('playback');
       }
       acknowledged = true; result = {};
@@ -206,4 +209,51 @@ test('sound changes cannot reuse metadata from an externally changed input', asy
   const result = await client.execute({ type: 'mute', value: true });
   assert.equal(result.status.input, 'cd');
   assert.equal(result.track, undefined);
+});
+
+test('absolute volume respects the current cap, step and standby before dispatch', async () => {
+  const limits = features();
+  limits.zone[0].range_step[0] = { id: 'volume', min: 2, max: 62, step: 2 };
+  const { client, calls } = device({ features: limits, status: { max_volume: 20 } });
+  for (const value of [0, 3, 12.5, 22, NaN]) await assert.rejects(client.execute({ type: 'volume', value }), /range or step/);
+  await client.execute({ type: 'volume', value: 12 });
+  assert.equal(writes(calls).length, 0);
+  assert.equal((await client.execute({ type: 'volume', value: 20 })).status.volume, 20);
+  assert.deepEqual(writes(calls).map(c => c.params), [{ volume: '20' }]);
+  const asleep = device({ status: { power: 'standby' } });
+  await assert.rejects(asleep.client.execute({ type: 'volume', value: 8 }));
+  assert.equal(writes(asleep.calls).length, 0);
+});
+
+test('demo accepts slider levels and simulates incremental DAB scans and signal loss', async () => {
+  const controller = demoController();
+  assert.equal((await controller.execute({ type: 'volume', value: 23 })).status.volume, 23);
+  await controller.execute({ type: 'input', value: 'tuner' });
+  await controller.execute({ type: 'tunerBand', value: 'dab' });
+  const scan = value => controller.execute({ type: 'tunerScan', value });
+  assert.equal((await scan('start')).tuner.scanProgress, 0);
+  assert.equal(controller.advanceDemoScan().tuner.scanProgress, 5);
+  assert.equal((await scan('cancel')).tuner.station, 'Harbour Jazz');
+  assert.equal(controller.advanceDemoScan().tuner.scanning, false);
+  for (const [signal, count] of [['strong', 4], ['weak', 2], ['none', 0]]) {
+    controller.setDemoSignal(signal);
+    await scan('start');
+    for (let progress = 5; progress <= 100; progress += 5) {
+      const { tuner } = controller.advanceDemoScan();
+      assert.equal(tuner.scanProgress, progress);
+      assert.equal(tuner.stationCount, Math.floor(count * progress / 100));
+    }
+    const { tuner } = controller.advanceDemoScan();
+    assert.equal(tuner.scanning, false);
+    assert.equal(tuner.ready, count > 0);
+    assert.equal(tuner.presets.length, count);
+  }
+  assert.equal(demoController().signal, 'strong');
+  controller.setDemoSignal('strong');
+  await controller.execute({ type: 'tunerBand', value: 'fm' });
+  const tune = async value => (await controller.execute({ type: 'tunerTune', value })).tuner;
+  assert.equal((await tune('up')).station, '');
+  assert.equal((await tune('auto_up')).station, 'Orchard FM');
+  assert.equal((await tune('auto_down')).frequency, 94500);
+  assert.equal((await tune('auto_down')).station, 'Lunar FM');
 });

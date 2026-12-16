@@ -89,8 +89,9 @@ are rejected. Reads, menu operations and commands share one client lock.
 
 The private-address check is deliberately conservative: hostnames, IPv6,
 loopback, public addresses, and addresses ending in .0/.255 are unsupported.
-There is no authentication flow, persistent capability caching, room grouping
-or absolute-volume slider.
+There is no authentication flow, persistent capability caching, or room grouping.
+The phone previews volume locally during a drag and submits one absolute level
+on release. The adapter checks the current limit and volume step before writing.
 Connectivity labels describe advertised support, not enabled settings.
 
 Bluetooth output is exposed only for devices advertising `bluetooth_tx_setting`
@@ -199,8 +200,9 @@ tuning actions. Presets preserve device slot indexes and are checked again
 before recall; unknown or empty slots cannot dispatch a command.
 
 FM controls send relative frequency steps or seek. DAB controls change services;
-an off-air service can still be left. An uninitialized DAB list offers an explicit
-scan/cancel only when the receiver advertises `dab_initial_scan`. Band changes
+an off-air service can still be left. DAB scan, rescan and cancellation require
+`dab_initial_scan`. Progress and station counts come from the receiver. The list
+shows saved presets, which can be a subset of the stations found. Band changes
 require an observed matching band. Tuning, service, preset and scan requests are
 accepted once and then observed; asynchronous tuning is not claimed as a
 confirmed station transition. No radio write is retried. Demo radio is fictional

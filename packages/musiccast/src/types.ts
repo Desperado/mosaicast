@@ -68,7 +68,7 @@ export type Command =
   | BluetoothCommand
   | { type: 'power'; value: Power }
   | { type: 'input'; value: string }
-  | { type: 'volume'; value: 'up' | 'down' }
+  | { type: 'volume'; value: 'up' | 'down' | number }
   | { type: 'mute'; value: boolean }
   | { type: 'tunerBand'; value: TunerBand }
   | { type: 'tunerTune'; value: 'up' | 'down' | 'auto_up' | 'auto_down' }
@@ -143,5 +143,7 @@ export interface TunerState {
   text: string;
   ready: boolean;
   scanning?: boolean;
+  scanProgress?: number;
+  stationCount?: number;
   presets?: TunerPreset[];
 }

@@ -137,6 +137,21 @@ On iPhone, foreground physical volume buttons control the connected Yamaha.
 The app restores the phone's original output volume when capture ends. This
 integration still needs physical-device verification in the new preview.
 
+Drag the volume slider to preview a level and release to send one command.
+Use the minus and plus buttons for individual steps. A tap on the track leaves
+the volume unchanged.
+
+For radio, select the tuner source. FM seek stops at the next available station.
+In demo mode, choose **Sources → FM / DAB → Stations** to simulate strong,
+weak or absent reception. Star a station to keep it at the top of its band
+across both demo rooms and restarts. Choose **DAB → Rescan** to watch the
+station count rise or cancel the scan. All stations and track names are fictional.
+
+On receivers advertising DAB scanning, choose **DAB → Rescan** to search again.
+Use **Cancel scan** while scanning. The receiver can report progress and a
+station count. **Presets** lists saved entries by FM frequency or DAB station
+ID. Use the previous and next controls to explore unsaved DAB services.
+
 On Yamaha devices that advertise Bluetooth transmission, **Listen → Bluetooth
 headphones** lets you enable output, search, connect and disconnect. Select a
 source other than Bluetooth, enable output, put the headphones in pairing mode,

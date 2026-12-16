@@ -1,14 +1,20 @@
-import type { Command, Controller, Snapshot, TunerState } from './types';
+import type { Command, Controller, Snapshot } from './types';
 import { demoBrowsing } from './demo-browsing';
 
-export function demoController(): Controller {
+import { DemoRadio, type DemoSignal } from './demo-radio';
+
+export function demoController(): Controller & {
+  readonly signal: DemoSignal;
+  setDemoSignal(signal: DemoSignal): Snapshot;
+  advanceDemoScan(): Snapshot;
+} {
   const tracks = [
     { title: 'A slower kind of Sunday', artist: 'The Quiet Hours', album: 'Low tide hours', duration: 218 },
     { title: 'Light through the window', artist: 'Marrow Coast', album: 'Low tide hours', duration: 246 },
     { title: 'The blue hour', artist: 'The Quiet Hours', album: 'Evening shapes', duration: 193 },
   ];
   let trackIndex = 0;
-  let radio: TunerState = { band: 'fm', frequency: 94500, station: 'Example FM', text: 'Fictional radio station', ready: true, presets: [{ slot: 1, band: 'fm', number: 94500 }, { slot: 2, band: 'fm', number: 101200 }] };
+  const radio = new DemoRadio();
   let state: Snapshot = {
     model: 'Example listening room', trackUnavailable: false,
     features: {
@@ -25,9 +31,12 @@ export function demoController(): Controller {
     status: { power: 'on', input: 'deezer', volume: 12, maxVolume: 63, mute: false },
     track: { ...tracks[trackIndex], playback: 'pause', elapsed: 42 },
   };
-  const copy = () => JSON.parse(JSON.stringify(state)) as Snapshot;
+  const copy = () => JSON.parse(JSON.stringify({ ...state, tuner: state.status.power === 'on' && state.status.input === 'tuner' ? radio.snapshot() : undefined })) as Snapshot;
   return {
     mode: 'demo',
+    get signal() { return radio.signal; },
+    setDemoSignal(signal) { radio.setSignal(signal); return copy(); },
+    advanceDemoScan() { radio.advance(); return copy(); },
     ...demoBrowsing(copy, (input, title) => {
       state = { ...state, status: { ...state.status, input }, track: { title, artist: 'The Quiet Hours', album: 'Low tide hours', playback: 'play', elapsed: 0 } };
       return copy();
@@ -41,22 +50,16 @@ export function demoController(): Controller {
         case 'input':
           if (!state.features.sources.some(source => source.id === command.value)) throw new Error('Unknown example source.');
           status.input = command.value; break;
-        case 'volume': status.volume = Math.max(0, Math.min(63, status.volume! + (command.value === 'up' ? 1 : -1))); break;
-        case 'mute': status.mute = command.value; break;
-        case 'tunerBand':
-          radio = { band: command.value, frequency: command.value === 'fm' ? 94500 : undefined, station: command.value === 'fm' ? 'Example FM' : 'Example DAB', text: 'Fictional radio station', ready: true,
-            presets: command.value === 'fm' ? [{ slot: 1, band: 'fm', number: 94500 }, { slot: 2, band: 'fm', number: 101200 }] : [{ slot: 1, band: 'dab', number: 100 }] };
-          break;
-        case 'tunerTune':
-          radio = { ...radio, frequency: Math.max(87500, Math.min(108000, (radio.frequency ?? 94500) + (command.value.includes('up') ? 1 : -1) * (command.value.startsWith('auto') ? 500 : 50))), station: 'Example FM', preset: undefined };
-          break;
-        case 'tunerScan': radio = { ...radio, scanning: command.value === 'start', ready: command.value === 'cancel' }; break;
-        case 'tunerService': radio = { ...radio, station: radio.station === 'Example DAB' ? 'Another example DAB' : 'Example DAB', preset: undefined }; break;
-        case 'tunerPreset': {
-          const preset = radio.presets?.find(item => item.slot === command.value);
-          if (preset) radio = { ...radio, preset: preset.slot, frequency: preset.band === 'fm' ? preset.number : undefined };
+        case 'volume': {
+          const value = command.value;
+          if (status.power !== 'on' || (typeof value === 'number' && (!Number.isInteger(value) || value < 0 || value > 63))) throw new Error('Invalid demo volume.');
+          status.volume = typeof value === 'number' ? value : Math.max(0, Math.min(63, status.volume! + (value === 'up' ? 1 : -1)));
           break;
         }
+        case 'mute': status.mute = command.value; break;
+        case 'tunerBand': case 'tunerTune': case 'tunerScan': case 'tunerService': case 'tunerPreset':
+          radio.execute(command);
+          break;
         case 'playback':
           if (command.value === 'previous' || command.value === 'next') {
             trackIndex = (trackIndex + (command.value === 'next' ? 1 : tracks.length - 1)) % tracks.length;
@@ -66,7 +69,7 @@ export function demoController(): Controller {
           break;
       }
       const supported = status.power === 'on' && state.features.sources.some(source => source.id === status.input && source.networkPlayer);
-      state = { ...state, status, tuner: status.power === 'on' && status.input === 'tuner' ? { ...radio } : undefined, track: supported ? state.track || { ...tracks[trackIndex], playback: 'stop', elapsed: 0 } : undefined };
+      state = { ...state, status, track: supported ? state.track || { ...tracks[trackIndex], playback: 'stop', elapsed: 0 } : undefined };
       return copy();
     },
   };

@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { Host, Picker } from '@expo/ui';
-import { router } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useApp } from '../state/app';
 import { ActionRow, Card, Copy, InfoDialog, LoadingScreen, Screen, ScrollArea, styles } from '../components/ui';
 
 export default function Settings() {
-  const { t, ready, preferences, savePreferences } = useApp();
+  const { t, colors, ready, preferences, savePreferences } = useApp();
 
   const [aboutOpen, setAboutOpen] = useState(false);
   if (!ready) return <LoadingScreen/>;
@@ -22,7 +22,16 @@ export default function Settings() {
       <ActionRow label={t('about')} onPress={() => setAboutOpen(true)}/>
       <ActionRow label={t('showWelcome')} onPress={() => router.push('/?welcome=1')}/>
     </ScrollArea>
-    <InfoDialog visible={aboutOpen} title={t('about')} onClose={() => setAboutOpen(false)}><Copy>{t('aboutBody')}</Copy></InfoDialog>
+    <InfoDialog visible={aboutOpen} title={t('about')} onClose={() => setAboutOpen(false)}>
+      <Copy>{t('aboutBody')}</Copy>
+      <Copy kind="label">{t('author')}</Copy>
+      <Copy>
+        <Link href="https://desperado.github.io/" target="_blank" rel="noopener noreferrer"
+          style={{ color: colors.accent, textDecorationLine: 'underline' }}>
+          {t('authorName')}
+        </Link>
+      </Copy>
+    </InfoDialog>
   </Screen>;
 }
 

@@ -97,6 +97,7 @@ test('uncertain radio writes are never replayed', async () => {
 
 test('DAB scanning is explicit, capability-gated and cancelable without replaying writes', async () => {
   for (const [options, value, route] of [
+    [{ band: 'dab' }, 'start', 'tuner/startDabInitialScan'],
     [{ band: 'dab', notReady: true }, 'start', 'tuner/startDabInitialScan'],
     [{ band: 'dab', scanning: true }, 'cancel', 'tuner/cancelDabInitialScan'],
   ]) {
@@ -113,4 +114,15 @@ test('DAB scanning is explicit, capability-gated and cancelable without replayin
   const failed = radio({ band: 'dab', notReady: true, failWrite: true });
   await assert.rejects(failed.client.execute({ type: 'tunerScan', value: 'start' }), /uncertain/);
   assert.equal(writes(failed.calls).length, 1);
+});
+
+test('DAB scan progress and station count are reported only within device bounds', () => {
+  const read = (progress, count, status = 'initial_scan') => parseTuner({ band: 'dab', dab: {
+    status, initial_scan_progress: progress, total_station_num: count,
+  } }, parseTunerFeatures(advertised));
+  assert.equal(read(45, 12).scanProgress, 45);
+  assert.equal(read(45, 12).stationCount, 12);
+  assert.equal(read(101, -1).scanProgress, undefined);
+  assert.equal(read(101, -1).stationCount, undefined);
+  assert.equal(read(100, 25, 'ready').scanProgress, undefined);
 });

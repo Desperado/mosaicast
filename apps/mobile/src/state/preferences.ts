@@ -1,4 +1,4 @@
-import { privateIPv4, type DiscoveredDevice } from '@mosaicast/musiccast';
+import { demoStations, privateIPv4, type DiscoveredDevice } from '@mosaicast/musiccast';
 
 const maxReceivers = 32;
 
@@ -19,6 +19,7 @@ export interface Preferences {
   appearance: 'system' | 'light' | 'dark';
   language: 'system' | 'en' | 'uk';
   demoStarted: boolean;
+  demoFavorites: string[];
   mode: 'demo' | 'device';
   address: string;
   connection?: 'direct' | 'companion';
@@ -26,7 +27,7 @@ export interface Preferences {
   hiddenBluetoothDevices: string[];
 }
 
-export const defaults: Preferences = { version: 1, appearance: 'system', language: 'system', demoStarted: false, mode: 'demo', address: '', connection: 'direct', receivers: [], hiddenBluetoothDevices: [] };
+export const defaults: Preferences = { version: 1, appearance: 'system', language: 'system', demoStarted: false, demoFavorites: [], mode: 'demo', address: '', connection: 'direct', receivers: [], hiddenBluetoothDevices: [] };
 export const preferencesKey = 'mosaicast.preferences.v1';
 
 export function parsePreferences(raw: string | null): Preferences {
@@ -40,6 +41,7 @@ export function parsePreferences(raw: string | null): Preferences {
     ...defaults,
     appearance: record.appearance === 'light' || record.appearance === 'dark' ? record.appearance : 'system',
     language: record.language === 'en' || record.language === 'uk' ? record.language : 'system',
+    demoFavorites: demoStations.map(s => s.name).filter(name => Array.isArray(record.demoFavorites) && record.demoFavorites.includes(name)),
     demoStarted: record.demoStarted === true,
     mode: record.mode === 'device' ? 'device' : 'demo',
     connection: record.connection === 'companion' ? 'companion' : 'direct',
