@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle, type TextProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { spacing } from '@mosaicast/design';
@@ -79,7 +79,7 @@ export function Screen({ children, tab = false, header, footer }: { children: Re
 
 // Only collections scroll. Navigation and page actions remain outside this area.
 export function ScrollArea({ children, resetKey }: { children: ReactNode; resetKey?: string | number }) {
-  const ref = useRef<ScrollView>(null);
+  const ref = useRef<ComponentRef<typeof ScrollView>>(null);
   useEffect(() => { ref.current?.scrollTo({ y: 0, animated: false }); }, [resetKey]);
   return <ScrollView ref={ref} testID="collection-scroll" style={{ flex: 1, minHeight: 0 }} bounces={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
     contentContainerStyle={{ gap: spacing.small, paddingBottom: spacing.small }}>{children}</ScrollView>;

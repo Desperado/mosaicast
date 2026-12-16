@@ -47,7 +47,7 @@ availability. Deliver editable screens, a fixture-only clickable preview, semant
 tokens, exact EN/UK keys, native component/interaction mapping, accessibility notes,
 asset licenses, feature-status matrix and native acceptance checklist.
 
-Current stack is Expo SDK 57 / React Native 0.86.3 / React 19.2.3, minimum iOS
+Current stack is Expo SDK 58 / React Native 0.88.2 / React 19.3.0, minimum iOS
 16.4. Existing UI uses React Native primitives and Expo Router. Any `@expo/ui`
 migration is a proposal requiring a dependency and native verification. Record
 exact OS/SDK documentation consulted. Use available size, safe areas, native

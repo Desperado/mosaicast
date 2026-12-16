@@ -217,7 +217,7 @@ development and production identities.
 
 The local Expo module `apps/mobile/modules/mosaicast-peer` adds a Swift
 Network.framework Wi-Fi listener and secure random source. It requires a new
-iPhone binary; Expo Go and production build 7 do not contain it. SDK 57 local
+iPhone binary; Expo Go and production build 7 do not contain it. SDK 58 local
 module autolinking discovers its podspec under `modules`. The listener stops
 when the app backgrounds. Android and web retain standalone/demo modes and show
 the unsupported-native-build message for peer setup.

@@ -61,7 +61,9 @@ for (const [width, height] of viewports) for (const language of ['en', 'uk']) fo
     await expect(page.getByText(t.roomsTitle, { exact: true })).toBeVisible();
     await noHorizontalClipping(page);
     await screenFits(page);
-    await page.getByRole('button', { name: t.settings, exact: true }).click();
+    // Expo Router keeps inactive tabs mounted and inert on web. Playwright still matches their buttons.
+    const activeScreen = page.getByTestId('screen-frame').and(page.locator(':not([inert] *)'));
+    await activeScreen.getByRole('button', { name: t.settings, exact: true }).click();
     await expect(page.getByText(t.appearance, { exact: true })).toBeVisible();
     await noHorizontalClipping(page);
     await screenFits(page);

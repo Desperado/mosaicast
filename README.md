@@ -61,7 +61,7 @@ npm run web       # browser preview; live connection also needs the bridge below
 ```
 
 Dependencies are pinned by the root `package-lock.json`. Run installs from the
-root. Expo SDK 57 is intentional; avoid mixing SDK versions in this workspace.
+root. Expo SDK 58 is intentional; avoid mixing SDK versions in this workspace.
 For native Expo dependencies, use `npx expo install <package>` in `apps/mobile`.
 Router and Metro follow [Expo's monorepo setup](https://docs.expo.dev/guides/monorepos/).
 
