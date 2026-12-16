@@ -5,7 +5,7 @@ import { Button, Card, Copy, styles } from './ui';
 
 export function BluetoothOutput() {
   const { real, snapshot, busy, controlsDisabled, execute, preferences, deviceState, hideBluetoothDevice, storageError, t } = useApp();
-  if (!real || !snapshot?.features.bluetoothOutput) return null;
+  if (!real || !snapshot?.features.bluetoothOutput) return <Copy>{t('bluetoothUnavailable')}</Copy>;
   const bluetooth = snapshot.bluetooth;
   const disabled = busy || controlsDisabled || snapshot.status.power !== 'on' || !bluetooth;
   const inputConflict = snapshot.status.input === 'bluetooth';
@@ -13,7 +13,7 @@ export function BluetoothOutput() {
   const devices = bluetooth?.devices.filter(device => device.address !== bluetooth.connected?.address && !preferences.hiddenBluetoothDevices.includes(bluetoothDeviceKey(host, device.address))) ?? [];
   const hasHidden = preferences.hiddenBluetoothDevices.some(key => key.startsWith(`${host}/`));
   return <Card>
-    <Copy kind="heading">{t('bluetoothHeadphones')}</Copy>
+    <Copy kind="heading">{snapshot.model}</Copy>
     {!bluetooth ? <Copy kind="small">{t(snapshot.status.power === 'on' ? 'bluetoothUnavailable' : 'liveStandby')}</Copy> : <>
       <Copy>{t(bluetooth.enabled ? 'bluetoothOutputOn' : 'bluetoothOutputOff')}</Copy>
       <Button label={t(bluetooth.enabled ? 'bluetoothDisable' : 'bluetoothEnable')} disabled={disabled || (!bluetooth.enabled && inputConflict)}
@@ -26,7 +26,7 @@ export function BluetoothOutput() {
       </View>}
       {bluetooth.enabled && <>
         <Copy kind="small">{t('bluetoothPairingHint')}</Copy>
-        <Button label={t(bluetooth.updating ? 'bluetoothSearching' : 'bluetoothSearch')} disabled={disabled || inputConflict || bluetooth.updating}
+        <Button working={bluetooth.updating} label={t(bluetooth.updating ? 'bluetoothSearching' : 'bluetoothSearch')} disabled={disabled || inputConflict || bluetooth.updating}
           onPress={() => void execute({ type: 'bluetoothScan', value: 'start' })}/>
         {(bluetooth.updating || !!devices.length || !bluetooth.connected || hasHidden) && <Copy kind="small">{t(bluetooth.updating ? 'bluetoothSearching' : devices.length ? 'bluetoothResultsHint' : hasHidden ? 'bluetoothNoVisibleDevices' : 'bluetoothNoDevices')}</Copy>}
         {!!devices.length && <Copy kind="small">{t('bluetoothRemoveHint')}</Copy>}

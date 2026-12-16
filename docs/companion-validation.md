@@ -74,7 +74,9 @@ behavior remains part of the hardware gate. The dependency audit still reports
 - Validate reported FM/DAB tuning/presets/scan, native large text/safe areas and
   iPhone volume restoration on hardware.
 
-## Preserved release state
+## Release state at the original handoff
+
+For the subsequent build 23 submission, see [TestFlight history](testflight.md).
 
 As recorded in the handoff, production iOS 0.1.0 (7), EAS build
 `19d7e52b-41cb-4fcb-9d3e-bbbb0cb58b1c`, finished. The last TestFlight submission

@@ -1,4 +1,5 @@
 // Only local MusicCast endpoints used by this app. No account/login APIs.
+import companionAPI from '../../../packages/musiccast/dist/index.js';
 export function privateIPv4(host) {
   if (typeof host !== 'string' || !/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false;
   const parts = host.split('.');
@@ -19,6 +20,7 @@ const routes = {
   'main/setVolume': { volume: oneOf(['up', 'down']) },
   'main/setMute': { enable: v => typeof v === 'boolean' },
   'netusb/getPlayInfo': {},
+  'netusb/getPlayQueue': { index },
   'main/prepareInputChange': { input },
   'netusb/getListInfo': { input, index: v => index(v) && v % 8 === 0, size: v => v === 8, lang: v => v === 'en', list_id: v => v === 'main' },
   'netusb/setListControl': { list_id: v => v === 'main', type: oneOf(['select', 'play', 'return']), index, zone: v => v === 'main' },
@@ -52,8 +54,8 @@ export const sourceName = id => sourceNames[id] || String(id || 'Yamaha').replac
 export function sources(features) {
   const main = features.zone?.find(zone => zone.id === 'main');
   return (features.system?.input_list || []).filter(source => input(source.id) && main?.input_list?.includes(source.id)).map(source => ({
-    id: source.id, name: sourceName(source.id), type: source.play_info_type || 'none', browse: source.play_info_type === 'netusb' && browsable.includes(source.id),
-    description: ['airplay', 'spotify'].includes(source.id) ? 'Send music from your phone or laptop' : source.id === 'bluetooth' ? 'Pair using MusicCast or the Yamaha remote' : source.id === 'mc_link' ? 'Set up rooms in MusicCast' : ['cd', 'tuner'].includes(source.id) ? 'Playback controls on the Yamaha remote' : ['digital', 'aux'].includes(source.id) ? 'Audio from a connected external device' : browsable.includes(source.id) ? 'Browse the Yamaha’s music menu' : 'Source controls through MusicCast or the Yamaha remote'
+    id: source.id, name: sourceName(source.id), type: source.play_info_type || 'none', browse: source.play_info_type === 'netusb' && browsable.includes(source.id) && source.browsable !== false,
+    description: ['airplay', 'spotify'].includes(source.id) ? 'Send music from your phone or laptop' : source.id === 'bluetooth' ? 'Pair using MusicCast or the Yamaha remote' : source.id === 'mc_link' ? 'Set up rooms in MusicCast' : ['cd', 'tuner'].includes(source.id) ? 'Playback controls on the Yamaha remote' : ['digital', 'aux'].includes(source.id) ? 'Audio from a connected external device' : browsable.includes(source.id) && source.browsable !== false ? 'Browse the Yamaha’s music menu' : 'Source controls through MusicCast or the Yamaha remote'
   }));
 }
 
@@ -110,6 +112,9 @@ export class MusicCast {
   }
   list(index = 0, source = 'deezer') {
     return this.request('netusb/getListInfo', { input: source, index, size: 8, lang: 'en', list_id: 'main' });
+  }
+  async playQueue(index = 0) {
+    return companionAPI.parsePlayQueue(await this.request('netusb/getPlayQueue', { index }), index);
   }
   async selectInput(source) {
     const features = await this.request('system/getFeatures');

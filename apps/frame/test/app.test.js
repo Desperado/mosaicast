@@ -7,9 +7,20 @@ import shared from '../../../packages/musiccast/dist/index.js';
 import { randomBytes, webcrypto } from 'node:crypto';
 
 // Run the real TV bundle with a small DOM fixture. No device or browser is contacted.
-async function launch(tizen, { storage = new Map(), storageUnavailable = false, remote: remoteState = {}, defaultHost = '', companionFetch, webapis, discoveryFetch } = {}) {
+async function launch(tizen, { storage = new Map(), storageUnavailable = false, remote: remoteState = {}, defaultHost = '', companionFetch, webapis, discoveryFetch, beforeStart, onInvitation, language = "en" } = {}) {
   let document;
   const intervals = new Map();
+  class Clock extends Date { static now() { return Date.now() + clock; } }
+  let clock = 0, timerId = 0;
+  const timers = new Map();
+  const advance = time => {
+    while (true) {
+      const next = [...timers].filter(([, timer]) => timer.at <= time).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      clock = next[1].at; timers.delete(next[0]); next[1].callback();
+    }
+    clock = Math.max(clock, time);
+  };
   class Element {
     constructor(tagName) {
       this.tagName = tagName.toUpperCase(); this.children = []; this.dataset = {}; this.attributes = {};
@@ -66,7 +77,10 @@ async function launch(tizen, { storage = new Map(), storageUnavailable = false, 
   Object.assign(remote, remoteState);
   const rootMenu = { layer: remote.layer, menu: remote.menu, items: remote.items };
   const context = createContext({
-    document, tizen, webapis, URL, URLSearchParams, TextEncoder, TextDecoder, crypto: webcrypto, AbortController, setTimeout, clearTimeout, setInterval(callback) { const id = {}; intervals.set(id, callback); return id; }, clearInterval(id) { intervals.delete(id); },
+    document, tizen, webapis, onInvitation, navigator: {language}, Date: Clock, URL, URLSearchParams, TextEncoder, TextDecoder, crypto: webcrypto, AbortController,
+    setTimeout(callback, delay) { const id = ++timerId; timers.set(id, {callback, at: clock + delay}); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    setInterval(callback) { const id = {}; intervals.set(id, callback); return id; }, clearInterval(id) { intervals.delete(id); },
     localStorage: {
       getItem(key) { if (storageUnavailable) throw new Error('Storage unavailable'); return storage.get(key) ?? null; },
       setItem(key, value) { if (storageUnavailable) throw new Error('Storage unavailable'); storage.set(key, value); }
@@ -88,6 +102,8 @@ async function launch(tizen, { storage = new Map(), storageUnavailable = false, 
       if (route === 'main/setPower') remote.power = params.power;
       if (route === 'main/setInput') remote.input = params.input;
       if (route === 'netusb/getPlayInfo') data = { response_code: remote.playInfoCode || 0, input: 'deezer', playback: 'pause', ...remote.info };
+      if (route === 'netusb/getPlayQueue') data = remote.queue ? remote.queue(params.index) : { response_code: 4 };
+      if (route === 'netusb/setSearchString') remote.search?.(params, remote);
       if (route === 'netusb/setListControl') {
         if (remote.control) remote.control(params, remote);
         else if (params.type === 'select') Object.assign(remote, { layer: remote.layer + 1, menu: remote.items[params.index].text, items: [{ text: 'Track', attribute: 4 }] });
@@ -99,11 +115,18 @@ async function launch(tizen, { storage = new Map(), storageUnavailable = false, 
   });
   // Match the missing APIs on the declared minimum runtime, without patching Node globals.
   runInContext('Object.hasOwn = undefined', context);
-  await runInContext(await buildApp(defaultHost), context);
+  beforeStart?.(document);
+  // Observe only in memory; never log or capture the invitation credential.
+  const bundle = (await buildApp(defaultHost)).replace('qrInvitation = code.invitation;', '$& onInvitation?.(code);');
+  await runInContext(bundle, context);
   if (nodes.get('device-name').textContent === 'Preview mode') assert.equal(nodes.get('menu').children.length, 7, nodes.get('message').textContent);
   const key = (key, keyCode, shiftKey = false, repeat = false, timeStamp) => {
+    if (timeStamp !== undefined) advance(timeStamp);
     const event = { key, keyCode, shiftKey, repeat, timeStamp, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
-    document.onkeydown(event); return event;
+    document.onkeydown(event);
+    // Calls without a timestamp are taps; timestamped events model a held key.
+    if (!repeat && timeStamp === undefined) document.onkeyup?.({keyCode});
+    return event;
   };
   const settle = async () => { for (let i = 0; i < 100; i++) await Promise.resolve(); };
   const connect = async () => {
@@ -113,7 +136,7 @@ async function launch(tizen, { storage = new Map(), storageUnavailable = false, 
     assert.equal(nodes.get('connection-badge').hidden, false);
   };
   const poll = async () => { for (const callback of [...intervals.values()]) callback(); await settle(); };
-  return { nodes, document, remote, calls, storage, key, settle, connect, poll };
+  return { nodes, document, remote, calls, storage, key, settle, connect, poll, advance };
 }
 
 test('launch reconnects to the last successful device after restart without power, input or playback writes', async () => {
@@ -445,6 +468,7 @@ test('held arrows are paced while separate presses move immediately; held OK doe
   app.key('ArrowDown', 40, false, false, 1000); assert.equal(app.document.activeElement, cards[2]);
   app.key('ArrowDown', 40, false, true, 1040); assert.equal(app.document.activeElement, cards[2]);
   app.key('ArrowDown', 40, false, true, 1110); assert.equal(app.document.activeElement, cards[4]);
+  app.document.onkeyup({keyCode: 40});
   app.key('ArrowDown', 40, false, false, 1120); assert.equal(app.document.activeElement, cards[6]);
   app.key('Enter', 13, false, true); await app.settle();
   assert.equal(app.nodes.get('overlay').hidden, true);
@@ -539,24 +563,29 @@ test('rebuilding Sources restores its focused action and falls back when that ac
   assert.equal(app.nodes.get('source-list').contains(app.document.activeElement), true);
 });
 
-test('Up from Now Playing without lyrics reaches the toolbar and its controls remain reachable', async () => {
+test('Up from Now Playing reaches the playlist action and then the toolbar', async () => {
   const app = await launch(); await app.connect();
   app.nodes.get('now-playing').click(); await app.settle();
   assert.equal(app.nodes.get('lyrics-controls').hidden, true);
-  app.key('ArrowUp', 38); assert.equal(app.document.activeElement, app.nodes.get('open-track'));
-  app.key('ArrowRight', 39); assert.equal(app.document.activeElement, app.nodes.get('sources'));
-  app.key('ArrowDown', 40); assert.equal(app.document.activeElement, app.nodes.get('toggle-play'));
-  app.key('ArrowUp', 38); assert.equal(app.document.activeElement, app.nodes.get('sources'));
+  app.key('ArrowUp', 38); assert.equal(app.document.activeElement.id, 'open-playlist');
+  app.key('ArrowUp', 38); assert.equal(app.document.activeElement.id, 'refresh');
+  app.key('ArrowLeft', 37); assert.equal(app.document.activeElement.id, 'sources');
+  app.key('ArrowDown', 40); assert.equal(app.document.activeElement.id, 'open-playlist');
+  app.key('ArrowDown', 40); assert.equal(app.document.activeElement.id, 'toggle-play');
+  app.key('ArrowUp', 38); assert.equal(app.document.activeElement.id, 'open-playlist');
 });
 
-test('Up reaches lyrics that become available after Now Playing opens', async () => {
+test('lyrics revealed after opening remain reachable from the new playlist action', async () => {
   const app = await launch(); await app.connect();
   app.nodes.get('now-playing').click(); await app.settle();
   assert.equal(app.nodes.get('lyrics-controls').hidden, true);
   // The asynchronous lyric lookup can reveal controls after the player receives focus.
   app.nodes.get('lyrics-controls').hidden = false;
+  app.nodes.get('lyrics-up').bounds = {x: 400, y: 550, width: 150, height: 60};
   app.key('ArrowUp', 38);
-  assert.equal(app.document.activeElement, app.nodes.get('lyrics-up'));
+  assert.equal(app.document.activeElement.id, 'open-playlist');
+  app.key('ArrowDown', 40);
+  assert.equal(app.document.activeElement.id, 'lyrics-up');
 });
 
 test('artist rooms change immediately on entry, survive Back and clear on Sources or root', async () => {
@@ -701,8 +730,9 @@ test('theme comparison keeps D-pad focus inside the dialog while the layout chan
   const app = await launch(); const { nodes, document, key } = app;
   nodes.get('open-themes').focus(); nodes.get('open-themes').click();
   nodes.get('close-dialog').bounds = { x: 800, y: 100, width: 60, height: 60 };
-  nodes.get('surface-glass').bounds = { x: 300, y: 180, width: 140, height: 60 };
-  nodes.get('surface-solid').bounds = { x: 470, y: 180, width: 140, height: 60 };
+  nodes.get('surface-clear').bounds = { x: 300, y: 180, width: 140, height: 60 };
+  nodes.get('surface-glass').bounds = { x: 470, y: 180, width: 140, height: 60 };
+  nodes.get('surface-solid').bounds = { x: 640, y: 180, width: 140, height: 60 };
   ['gallery-night', 'record-store-after-hours', 'midnight-precision', 'warm-gallery', 'listening-room-noir', 'record-store', 'quiet-precision', 'light', 'dark'].forEach((theme, i) => {
     nodes.get(`theme-${theme}`).bounds = { x: 300 + (i % 2) * 350, y: 300 + Math.floor(i / 2) * 200, width: 300, height: 150 };
   });
@@ -856,7 +886,7 @@ test('power controls update confirmed state and focus without selecting an input
   app.nodes.get('power-on').click(); await app.settle();
   assert.equal(app.remote.power, 'on');
   assert.equal(app.nodes.get('power-state').dataset.power, 'on');
-  assert.equal(app.nodes.get('power-state').children.length, 3, 'status updates preserve the logo and light');
+  assert.equal(app.nodes.get('power-state').children.length, 3, 'status updates preserve the receiver illustration and light');
   assert.match(app.nodes.get('device-description').textContent, /Connected/);
   assert.equal(app.nodes.get('toggle-play').disabled, false);
   assert.equal(app.document.activeElement, app.nodes.get('power-off'));
@@ -864,7 +894,7 @@ test('power controls update confirmed state and focus without selecting an input
   assert.equal(app.remote.input, 'deezer');
 });
 
-test('Yamaha logo follows external power changes and distinguishes unavailable status from standby', async () => {
+test('receiver indicator follows external power changes and distinguishes unavailable status from standby', async () => {
   const app = await launch(); await app.connect();
   app.remote.power = 'standby';
   app.nodes.get('open-track').click(); await app.settle();
@@ -894,7 +924,7 @@ test('power controls are disabled when unsupported and reject capability removal
   assert.equal(app.remote.power, undefined);
 });
 
-test('glass and solid surfaces persist independently of themes and do not contact Yamaha', async () => {
+test('clear, glass and solid surfaces persist independently of themes and do not contact Yamaha', async () => {
   const app = await launch();
   assert.equal(app.document.documentElement.dataset.surface, 'glass');
   await app.connect(); app.calls.length = 0;
@@ -905,16 +935,23 @@ test('glass and solid surfaces persist independently of themes and do not contac
   assert.equal(app.storage.get('frame-music-surface'), 'solid');
   app.nodes.get('theme-midnight-precision').click();
   assert.equal(app.document.documentElement.dataset.surface, 'solid');
+  app.nodes.get('surface-clear').focus(); app.key('Enter', 13);
+  assert.equal(app.storage.get('frame-music-surface'), 'clear');
+  assert.equal(app.document.documentElement.dataset.surface, 'clear');
+  assert.equal(app.nodes.get('surface-clear').getAttribute('aria-pressed'), 'true');
+  app.nodes.get('theme-gallery-night').click();
+  assert.equal(app.document.documentElement.dataset.surface, 'clear');
   app.nodes.get('surface-glass').click();
+  assert.equal(app.nodes.get('surface-clear').getAttribute('aria-pressed'), 'false');
   assert.equal(app.nodes.get('surface-glass').getAttribute('aria-pressed'), 'true');
   assert.equal(app.nodes.get('surface-solid').getAttribute('aria-pressed'), 'false');
   app.key('Escape', 27);
   assert.equal(app.document.activeElement.id, 'open-themes');
   assert.equal(app.nodes.get('track-title').textContent, title);
   assert.equal(app.calls.length, 0);
-  for (const surface of ['solid', 'glass', '__proto__']) {
+  for (const surface of ['clear', 'solid', 'glass', '__proto__']) {
     const restarted = await launch(undefined, {storage: new Map([['frame-music-surface', surface]])});
-    assert.equal(restarted.document.documentElement.dataset.surface, surface === 'solid' ? 'solid' : 'glass');
+    assert.equal(restarted.document.documentElement.dataset.surface, surface === '__proto__' ? 'glass' : surface);
   }
   const blocked = await launch(undefined, {storageUnavailable: true});
   blocked.nodes.get('surface-solid').click();
@@ -976,19 +1013,73 @@ async function artistLibrary() {
   return Object.assign(app, {artists, open, hold, release});
 }
 
-test('holding Left/Right pages tracks once per hold, respects edges and never starts playback', async () => {
+test('holding Left/Right keeps paging at a controlled pace, stops at edges and never starts playback', async () => {
   const app = await artistLibrary(); await app.open(7); app.calls.length = 0;
   await app.hold(39);
   assert.equal(app.nodes.get('menu-count').textContent, '9–16 of 20');
-  app.key('', 39, false, true, 2500); await app.settle();
+  app.key('', 39, false, true, 2000); await app.settle();
   assert.equal(app.nodes.get('menu-count').textContent, '9–16 of 20');
-  app.release(39); await app.hold(39, 3000);
+  app.key('', 39, false, true, 2500); await app.settle();
   assert.equal(app.nodes.get('menu-count').textContent, '17–20 of 20');
-  app.release(39); await app.hold(39, 4000);
+  app.key('', 39, false, true, 3500); await app.settle();
   assert.equal(app.nodes.get('menu-count').textContent, '17–20 of 20');
+  const count = app.calls.length;
+  app.key('', 39, false, true, 4500); await app.settle();
+  assert.equal(app.calls.length, count, 'a held key stops requesting at the boundary');
   app.release(39); await app.hold(37, 5000);
   assert.equal(app.nodes.get('menu-count').textContent, '9–16 of 20');
   assert.equal(app.calls.some(call => /setListControl|setPlayback|setPower|setInput/.test(call.route)), false);
+});
+
+test('held Deezer directions work when remote keydowns do not set repeat', async () => {
+  const app = await artistLibrary(); await app.open(7); app.calls.length = 0;
+  app.nodes.get('menu').children[0].focus();
+  for (const time of [1000, 1300, 1600]) app.key('', 39, false, false, time);
+  await app.settle();
+  assert.equal(app.nodes.get('menu-count').textContent, '9–16 of 20');
+  app.key('', 39, false, false, 2500); await app.settle();
+  assert.equal(app.nodes.get('menu-count').textContent, '17–20 of 20');
+  app.release(39);
+  assert.equal(app.calls.some(call => /setPlayback|setPower|setInput/.test(call.route)), false);
+});
+
+test('a single remote keydown pages after the hold threshold and keyup cancels every further page', async () => {
+  const app = await artistLibrary(); await app.open(7); app.calls.length = 0;
+  app.nodes.get('menu').children[0].focus();
+  app.key('', 39, false, false, 1000);
+  app.advance(1549); await app.settle();
+  assert.equal(app.calls.length, 0);
+  app.advance(1550); await app.settle();
+  assert.equal(app.nodes.get('menu-count').textContent, '9–16 of 20');
+  app.release(39); app.advance(5000); await app.settle();
+  assert.equal(app.nodes.get('menu-count').textContent, '9–16 of 20');
+  const count = app.calls.length;
+  app.key('', 39, false, false, 6000); app.release(39);
+  app.advance(7000); await app.settle();
+  assert.equal(app.calls.length, count, 'a quick tap never becomes a later page change');
+  app.nodes.get('menu').children[0].focus();
+  app.key('', 37, false, false, 8000);
+  app.advance(8550); await app.settle();
+  assert.equal(app.nodes.get('menu-count').textContent, '1–8 of 20');
+  app.release(37);
+});
+
+test('a single held keydown continues through artists without keyboard repeat events', async () => {
+  const app = await artistLibrary(); await app.open(7); app.calls.length = 0;
+  app.nodes.get('menu').children[0].focus();
+  app.key('', 40, false, false, 1000);
+  app.advance(1550); await app.settle(); await app.settle();
+  assert.equal(app.nodes.get('menu-title').textContent, 'Artist 8');
+  app.advance(2350); await app.settle(); await app.settle();
+  assert.equal(app.nodes.get('menu-title').textContent, 'Artist 9');
+  app.release(40); app.advance(5000); await app.settle();
+  assert.equal(app.nodes.get('menu-title').textContent, 'Artist 9');
+  app.nodes.get('menu').children[0].focus();
+  app.key('', 38, false, false, 6000);
+  app.advance(6550); await app.settle(); await app.settle();
+  assert.equal(app.nodes.get('menu-title').textContent, 'Artist 8');
+  app.release(38);
+  assert.equal(app.calls.some(call => /setPlayback|setPower|setInput/.test(call.route)), false);
 });
 
 test('held Up/Down opens adjacent artists across pages from nested albums and updates the background', async () => {
@@ -997,11 +1088,28 @@ test('held Up/Down opens adjacent artists across pages from nested albums and up
   assert.equal(app.nodes.get('menu-title').textContent, 'Artist 8');
   assert.equal(app.nodes.get('main-content').dataset.artist, 'Artist 8');
   assert.deepEqual(app.calls.filter(call => call.route === 'netusb/setListControl').map(call => call.params.type), ['return', 'return', 'select']);
-  app.key('', 40, false, true, 2500); await app.settle();
-  assert.equal(app.nodes.get('menu-title').textContent, 'Artist 8');
+  app.key('', 40, false, true, 2500); await app.settle(); await app.settle();
+  assert.equal(app.nodes.get('menu-title').textContent, 'Artist 9');
   app.release(40); await app.hold(38, 3000);
+  assert.equal(app.nodes.get('menu-title').textContent, 'Artist 8');
+  app.key('', 38, false, true, 4500); await app.settle(); await app.settle();
   assert.equal(app.nodes.get('menu-title').textContent, 'Artist 7');
   assert.equal(app.calls.some(call => /setPlayback|setPower|setInput/.test(call.route)), false);
+});
+
+test('held repeats never queue pages during requests and stop after release', async () => {
+  const app = await artistLibrary(); await app.open(7); app.calls.length = 0;
+  await app.hold(39);
+  app.key('', 39, false, true, 2500);
+  app.key('', 39, false, true, 3500);
+  app.key('', 39, false, true, 4500);
+  app.release(39);
+  await app.settle(); await app.settle();
+  assert.equal(app.nodes.get('menu-count').textContent, '17–20 of 20');
+  assert.equal(app.calls.filter(call => call.route === 'netusb/getListInfo').length, 4);
+  const count = app.calls.length;
+  app.key('', 39, false, true, 6500); await app.settle();
+  assert.equal(app.calls.length, count);
 });
 
 test('artist shortcuts stop at collection boundaries and can start from an Artists list', async () => {
@@ -1027,6 +1135,9 @@ test('held shortcuts reject external menu changes and a reordered artist index b
   await changed.hold(40);
   assert.equal(changed.calls.some(call => call.route === 'netusb/setListControl'), false);
   assert.match(changed.nodes.get('message').textContent, /menu changed/);
+  const count = changed.calls.length;
+  changed.key('', 40, false, true, 3000); await changed.settle();
+  assert.equal(changed.calls.length, count, 'a menu error stops the held gesture');
   const reordered = await artistLibrary(); await reordered.open(7); reordered.calls.length = 0;
   reordered.artists[7] = {text: 'Different artist', attribute: 2};
   await reordered.hold(40);
@@ -1054,6 +1165,23 @@ test('held shortcuts do not run in dialogs, after key release, when hidden or af
   assert.equal(app.calls.length, 0);
 });
 
+test('opening Help or hiding the app cancels an already armed hold without repeat events', async () => {
+  const app = await artistLibrary(); await app.open(7); app.calls.length = 0;
+  app.nodes.get('menu').children[0].focus();
+  app.key('', 39, false, false, 1000);
+  app.nodes.get('help').click();
+  app.advance(2000); await app.settle();
+  assert.equal(app.calls.length, 0);
+  app.key('Escape', 27); app.release(39);
+  app.nodes.get('menu').children[0].focus();
+  app.key('', 39, false, false, 3000);
+  app.document.visibilityState = 'hidden'; app.document.onvisibilitychange();
+  app.document.visibilityState = 'visible'; app.document.onvisibilitychange();
+  app.advance(4000); await app.settle();
+  assert.equal(app.calls.length, 0, 'returning to the app does not resume an old hold');
+  assert.equal(app.nodes.get('menu-count').textContent, '1–8 of 20');
+});
+
 
 test('saved demo and missing companion credentials never fall back to the saved Yamaha address', async () => {
   for (const mode of ['demo', 'companion']) {
@@ -1063,6 +1191,37 @@ test('saved demo and missing companion credentials never fall back to the saved 
     assert.equal(app.nodes.get('overlay').hidden, mode === 'demo');
     assert.equal(app.storage.get('mosaicast-mode'), mode);
   }
+});
+
+test('the TV bundle hides unsupported paired menus and keeps their input and playback controls', async () => {
+  const snapshot = { model: 'Shared fixture', features: { controls: ['power'], connectivity: ['Ethernet', 'Wi-Fi', 'Bluetooth output'], sources: ['deezer', 'tidal'].map(id => ({ id, name: id, networkPlayer: true })) }, status: { power: 'on', input: 'deezer' }, track: { title: 'Fixture song', artist: '', album: '', playback: 'pause' }, trackUnavailable: false };
+  const commands = [];
+  const coordinator = new shared.CompanionCoordinator({ read: async () => snapshot, execute: async command => {
+    commands.push(command);
+    if (command.type === 'input') snapshot.status.input = command.value;
+    if (command.type === 'playback') snapshot.track.playback = command.value;
+    return snapshot;
+  } }, 'ui-fixture');
+  const pairing = { url: 'http://192.168.1.10:8095', receiver: '192.168.1.20', id: randomBytes(16).toString('hex'), key: randomBytes(32).toString('hex') };
+  const phone = new shared.PhonePeerService(pairing.receiver, pairing.url, coordinator, n => new Uint8Array(randomBytes(n)), pairing, async () => {});
+  const app = await launch({ keymanager: { getData: () => JSON.stringify(pairing) } }, {
+    storage: new Map([['mosaicast-mode', 'companion']]), companionFetch: async (url, options = {}) => {
+      const result = await phone.handle(options.method || 'GET', new URL(url).pathname, options.body ? JSON.parse(options.body) : undefined);
+      return { ok: true, text: async () => JSON.stringify(result) };
+    }
+  });
+  app.nodes.get('refresh').click(); await app.settle();
+  app.nodes.get('sources').click(); await app.settle();
+  const buttons = app.nodes.get('source-list').querySelectorAll('button').map(button => button.getAttribute('aria-label'));
+  assert.ok(buttons.includes('Browse Deezer'));
+  assert.ok(!buttons.includes('Browse TIDAL'));
+  assert.match(app.nodes.get('capability-list').textContent, /Ethernet.*Wi-Fi.*Bluetooth output/);
+  sourceButton(app, 'Switch Yamaha input to TIDAL').click(); await app.settle();
+  assert.equal(snapshot.status.input, 'tidal');
+  assert.equal(app.nodes.get('toggle-play').disabled, false);
+  app.nodes.get('toggle-play').click(); await app.settle();
+  assert.deepEqual(commands, [{ type: 'input', value: 'tidal' }, { type: 'playback', value: 'play' }]);
+  assert.equal(app.calls.length, 0);
 });
 
 test('a companion menu stall leaves Now Playing and themes usable and cannot steal their focus on completion', async () => {
@@ -1076,10 +1235,13 @@ test('a companion menu stall leaves Now Playing and themes usable and cannot ste
   const handle = coordinator.handle.bind(coordinator);
   coordinator.handle = (client, request) => { operations.push(request.operation.type); return handle(client, request); };
   const phone = new shared.PhonePeerService(pairing.receiver, pairing.url, coordinator, n => new Uint8Array(randomBytes(n)), pairing, async () => {});
-  const app = await launch({keymanager: {getData: () => JSON.stringify(pairing)}}, {storage: new Map([['mosaicast-mode', 'companion']]), companionFetch: async (url, options = {}) => {
+  let requests = 0;
+  const companionFetch = async (url, options = {}) => {
+    requests++;
     const result = await phone.handle(options.method || 'GET', new URL(url).pathname, options.body ? JSON.parse(options.body) : undefined);
     return {ok: true, text: async () => JSON.stringify(result)};
-  }});
+  };
+  const app = await launch({keymanager: {getData: () => JSON.stringify(pairing)}}, {storage: new Map([['mosaicast-mode', 'companion']]), companionFetch});
   assert.equal(app.nodes.get('connection-badge').textContent, 'REFRESH CONNECTION');
   app.nodes.get('refresh').click(); await app.settle();
   app.nodes.get('source-list').querySelector('button').click(); await app.settle();
@@ -1097,6 +1259,31 @@ test('a companion menu stall leaves Now Playing and themes usable and cannot ste
   assert.equal(app.nodes.get('overlay').hidden, false);
   assert.equal(writes, 0); assert.equal(app.calls.length, 0);
   assert.equal(operations.every(type => ['reconcile', 'browse', 'browseAction'].includes(type)), true);
+
+  // A dialog or slow connect finishing after backgrounding must not renew authority.
+  app.document.visibilityState = 'hidden'; app.document.onvisibilitychange();
+  app.nodes.get('close-dialog').click();
+  app.advance(6000);
+  const hiddenRequests = requests;
+  await app.poll();
+  assert.equal(requests, hiddenRequests);
+  app.document.visibilityState = 'visible'; app.document.onvisibilitychange();
+  await app.poll();
+  assert.ok(requests > hiddenRequests);
+
+  let startingDocument, hideOnce = true;
+  const hidden = await launch({keymanager: {getData: () => JSON.stringify(pairing)}}, {
+    storage: new Map([['mosaicast-mode', 'companion']]), beforeStart: document => { startingDocument = document; },
+    companionFetch: async (url, options) => {
+      const response = await companionFetch(url, options);
+      if (hideOnce) { hideOnce = false; startingDocument.visibilityState = 'hidden'; startingDocument.onvisibilitychange(); }
+      return response;
+    }
+  });
+  assert.equal(hidden.nodes.get('device-name').textContent, 'Preview mode');
+  const finishedRequests = requests;
+  await hidden.poll();
+  assert.equal(requests, finishedRequests);
 });
 
 
@@ -1108,9 +1295,15 @@ test('shared setup automatically discovers the coordinator without pairing, devi
       return { ok: true, headers: { get: () => null }, text: async () => JSON.stringify(String(url).includes('192.168.1.10:') ? { service: 'mosaicast-peer', version: 1, url: 'http://192.168.1.10:8095', epoch: randomBytes(16).toString('hex') } : {}) };
     } });
   app.nodes.get('settings').click(); app.nodes.get('pair-companion').click();
+  assert.equal(app.nodes.get('dialog-input').hidden, true);
+  assert.ok(app.nodes.get('pairing-qr').src.startsWith('data:image/svg+xml;'));
+  app.nodes.get('manual-pairing').click();
+  assert.equal(app.nodes.get('pairing-qr').hidden, true);
+  assert.equal(app.nodes.get('qr-status').textContent, '');
+  assert.match(app.nodes.get('dialog-description').textContent, /Enter the address/);
   const focused = app.document.activeElement;
   for (let i = 0; i < 3; i++) await app.settle();
-  assert.equal(requests.length, 253);
+  assert.equal(requests.length, 253, 'the cancelled QR lookup must not start probes before the manual search');
   assert.ok(requests.every(({ options }) => options.method === 'GET' && !options.body && !options.headers));
   assert.equal(app.nodes.get('companion-results').children.length, 1);
   assert.equal(app.nodes.get('dialog-input').value, 'http://192.168.1.10:8095');
@@ -1123,6 +1316,7 @@ test('leaving shared setup cancels all discovery probes and ignores late results
   const app = await launch(undefined, { webapis: { network: { getIp: () => '192.168.1.30' } },
     discoveryFetch: (_url, options) => new Promise(resolve => probes.push({ options, resolve })) });
   app.nodes.get('settings').click(); app.nodes.get('pair-companion').click();
+  await app.settle();
   assert.equal(probes.length, 12);
   app.nodes.get('close-dialog').click();
   assert.ok(probes.every(({ options }) => options.signal.aborted));
@@ -1131,6 +1325,94 @@ test('leaving shared setup cancels all discovery probes and ignores late results
   assert.equal(probes.length, 12);
   assert.equal(app.nodes.get('companion-results').children.length, 0);
   assert.equal(app.nodes.get('overlay').hidden, true);
+});
+
+for (const unavailable of [false, true]) test(`QR setup ${unavailable ? 'blocks phone confirmation when TV mode cannot persist' : 'pairs both devices and reconnects after TV restart'}`, async () => {
+  const records = new Map(), storage = new Map(); let phoneRecord, phoneSaves = 0;
+  const state = { model: 'Fixture', features: { sources: [{ id: 'usb', name: 'USB', networkPlayer: true }], controls: [], connectivity: [] },
+    status: { power: 'on', input: 'usb', volume: 10, mute: false }, track: {title: 'Paired song', playback: 'play'}, trackUnavailable: false };
+  const coordinator = new shared.CompanionCoordinator({
+    read: async () => state,
+    playQueue: async index => ({start: index, total: 1, playingIndex: 0, tracks: [{index: 0, title: 'Paired song', artist: '', album: ''}]})
+  }, 'fixture');
+  const phone = new shared.PhonePeerService('192.168.1.20', 'http://192.168.1.10:8095', coordinator, n => new Uint8Array(randomBytes(n)), undefined, async record => { phoneRecord = record; phoneSaves++; });
+  const missing = () => Object.assign(new Error('Missing'), { name: 'NotFoundError' });
+  const tizen = { systeminfo: { getPropertyValue(property, success) {
+    success(property === 'NETWORK' ? { networkType: 'ETHERNET' } : { status: 'CONNECTED', ipAddress: '192.168.1.30' });
+  } }, keymanager: {
+    getData({ name }) { if (!records.has(name)) throw missing(); return records.get(name); },
+    removeData({ name }) { if (!records.delete(name)) throw missing(); },
+    saveData(name, raw, _password, success) { records.set(name, raw); success(); },
+  } };
+  const companionFetch = async (url, options = {}) => {
+    const value = String(url).includes('192.168.1.10:') ? await phone.handle(options.method || 'GET', new URL(url).pathname, options.body ? JSON.parse(options.body) : undefined) : {};
+    return { ok: true, headers: { get: () => null }, text: async () => JSON.stringify(value) };
+  };
+  const app = await launch(tizen, { storage, storageUnavailable: unavailable, companionFetch,
+    onInvitation: code => phone.acceptInvitation(code.text) });
+  app.nodes.get('settings').click(); app.nodes.get('pair-companion').click();
+  for (let i = 0; i < 8; i++) await app.settle();
+  if (unavailable) {
+    assert.equal(phoneSaves, 0); assert.equal(records.size, 0);
+    assert.match(app.nodes.get('dialog-error').textContent, /Could not save/);
+    assert.equal(app.nodes.get('retry-qr').hidden, false);
+    for (let retry = 0; retry < 2; retry++) {
+      app.nodes.get('retry-qr').click(); await app.settle();
+      assert.equal(app.nodes.get('retry-qr').hidden, false, 'every failed attempt keeps Retry available');
+      assert.equal(phoneSaves, 0); assert.equal(records.size, 0);
+    }
+    app.nodes.get('close-dialog').click();
+  } else {
+    assert.equal(phoneSaves, 1); assert.equal(records.size, 1);
+    assert.equal(storage.get('mosaicast-mode'), 'companion');
+    assert.equal(app.nodes.get('overlay').hidden, true);
+    assert.equal(app.nodes.get('connection-badge').textContent, 'COMPANION CONNECTED', 'new QR setup completes its read-only refresh automatically');
+    assert.ok([...records.values()].some(raw => JSON.parse(raw).record.key === phoneRecord.key));
+    storage.set('yamaha-host', '192.168.1.99');
+    let invitedReceiver;
+    const restarted = await launch(tizen, { storage, companionFetch,
+      onInvitation: code => { invitedReceiver = code.invitation.receiver; } });
+    assert.equal(restarted.nodes.get('connection-badge').textContent, 'REFRESH CONNECTION');
+    restarted.nodes.get('refresh').click(); await restarted.settle();
+    assert.equal(restarted.nodes.get('connection-badge').textContent, 'COMPANION CONNECTED');
+    restarted.nodes.get('now-playing').click(); await restarted.settle();
+    restarted.nodes.get('open-playlist').click(); await restarted.settle();
+    assert.match(restarted.nodes.get('playlist-tracks').textContent, /Paired song/);
+    assert.equal(restarted.calls.length, 0);
+    restarted.nodes.get('settings').click(); restarted.nodes.get('pair-companion').click();
+    assert.equal(invitedReceiver, phoneRecord.receiver);
+    restarted.nodes.get('close-dialog').click();
+  }
+  assert.equal(app.calls.length, 0); phone.close();
+});
+
+test('pairing QR is discarded on backgrounding and closing', async () => {
+  const app = await launch(); app.nodes.get('settings').click(); app.nodes.get('pair-companion').click();
+  app.document.visibilityState = 'hidden'; app.document.onvisibilitychange();
+  assert.equal(app.nodes.get('retry-qr').hidden, true);
+  assert.match(app.nodes.get('qr-status').textContent, /expired/);
+  app.document.visibilityState = 'visible'; app.document.onvisibilitychange();
+  app.nodes.get('refresh-qr').click(); app.nodes.get('close-dialog').click();
+  assert.equal(app.nodes.get('overlay').hidden, true);
+});
+
+
+test('QR setup explains unavailable discovery and slow phone discovery without a false success', async () => {
+  const denied = await launch();
+  denied.nodes.get('settings').click(); denied.nodes.get('pair-companion').click(); await denied.settle();
+  assert.match(denied.nodes.get('qr-status').textContent, /Could not search/);
+  assert.equal(denied.nodes.get('pairing-qr').hidden, false);
+  denied.nodes.get('close-dialog').click();
+  const slow = await launch(undefined, { webapis: { network: { getIp: () => '192.168.1.30' } },
+    discoveryFetch: async () => ({ ok: true, headers: { get: () => null }, text: async () => '{}' }) });
+  slow.nodes.get('settings').click(); slow.nodes.get('pair-companion').click();
+  for (let i = 0; i < 8; i++) await slow.settle();
+  slow.advance(31000);
+  for (let i = 0; i < 8; i++) await slow.settle();
+  assert.match(slow.nodes.get('qr-status').textContent, /Still looking/);
+  assert.equal(slow.nodes.get('overlay').hidden, false);
+  assert.equal(slow.nodes.get('retry-qr').hidden, true);
+  slow.nodes.get('close-dialog').click();
 });
 
 
@@ -1225,4 +1507,171 @@ test('TV offers menu takeover beside Browse and follows the phone page without m
   takeover.click(); await app.settle();
   assert.equal(app.nodes.get('browse-label').textContent, 'USB');
   assert.equal(writes, 1, 'explicit takeover only reads the requested menu');
+});
+
+for (const whole of [true, false]) test(`cold-start Now Playing reads a ${whole ? 'full' : 'paged'} Yamaha queue without menu or playback writes`, async () => {
+  const tracks = Array.from({length: 18}, (_, index) => ({track: `Queue song ${index + 1}`, artist: 'Artist', album: 'Album'}));
+  const app = await launch(undefined, {remote: {menuCode: 4, info: {track: 'Queue song 11', artist: 'Artist'},
+    queue: index => ({index: whole ? 0 : index, max_line: tracks.length, playing_index: 10, track_info: whole ? tracks : tracks.slice(index, index + 8)})}});
+  await app.connect(); app.nodes.get('now-playing').click(); await app.settle(); app.calls.length = 0;
+  app.nodes.get('open-playlist').click(); await app.settle();
+  assert.equal(app.nodes.get('playlist-panel').hidden, false);
+  assert.match(app.nodes.get('playlist-status').textContent, /9–16 of 18/);
+  const rows = app.nodes.get('playlist-tracks').children;
+  assert.equal(rows[2].attributes['aria-current'], 'true');
+  assert.match(rows[2].textContent, /Queue song 11.*Now playing/);
+  assert.deepEqual(app.calls.filter(c => c.route === 'netusb/getPlayQueue').map(c => c.params.index), [0, 8]);
+  assert.equal(app.calls.some(c => /getListInfo|set|prepareInputChange/.test(c.route)), false);
+  app.nodes.get('playlist-next').click(); await app.settle();
+  assert.match(app.nodes.get('playlist-status').textContent, /17–18 of 18/);
+  assert.equal(app.nodes.get('playlist-next').disabled, true);
+  app.remote.info = {track: 'Different song', artist: 'Artist'}; await app.poll();
+  assert.equal(app.nodes.get('playlist-tracks').children.length, 0);
+  assert.match(app.nodes.get('playlist-status').textContent, /Playback changed/);
+});
+
+test('short receiver pages open at the current song and navigate both ways without skipping tracks', async () => {
+  const tracks = Array.from({length: 8}, (_, index) => ({track: 'Song ' + (index + 1)}));
+  const app = await launch(undefined, {remote: {queue: index => ({
+    index, max_line: tracks.length, playing_index: 4, track_info: tracks.slice(index, index + 3)
+  })}});
+  await app.connect(); app.nodes.get('now-playing').click(); await app.settle();
+  app.nodes.get('open-playlist').click(); await app.settle();
+  assert.match(app.nodes.get('playlist-tracks').children[1].textContent, /Song 5.*Now playing/);
+  for (const [direction, expected] of [['next', '7–8'], ['prev', '4–6'], ['prev', '1–3']]) {
+    app.nodes.get('playlist-' + direction).click(); await app.settle();
+    assert.match(app.nodes.get('playlist-status').textContent, new RegExp(expected + ' of 8'));
+  }
+});
+
+test('TV Back dismisses the playlist before leaving Now Playing and restores remote focus', async () => {
+  const app = await launch();
+  app.nodes.get('now-playing').click(); await app.settle();
+  app.nodes.get('open-playlist').click(); await app.settle();
+  assert.equal(app.document.activeElement.id, 'playlist-refresh');
+  app.key('Back', 10009);
+  assert.equal(app.nodes.get('track-panel').hidden, false);
+  assert.equal(app.nodes.get('playlist-panel').hidden, true);
+  assert.equal(app.nodes.get('open-playlist').getAttribute('aria-expanded'), 'false');
+  assert.equal(app.document.activeElement.id, 'open-playlist');
+  app.key('Back', 10009);
+  assert.equal(app.nodes.get('track-panel').hidden, true);
+});
+
+test('unsupported queue leaves playback usable and shows an explicit unavailable state', async () => {
+  const app = await launch(); await app.connect(); app.nodes.get('now-playing').click(); await app.settle();
+  app.nodes.get('open-playlist').click(); await app.settle();
+  assert.match(app.nodes.get('playlist-status').textContent, /unavailable from Yamaha/);
+  assert.equal(app.nodes.get('toggle-play').disabled, false);
+  assert.equal(app.nodes.get('playlist-next').disabled, true);
+});
+
+test('queue paging recovers when another controller replaces it with a shorter queue', async () => {
+  let total = 20;
+  const app = await launch(undefined, {remote: {queue: index => ({index, max_line: total, playing_index: 0,
+    track_info: Array.from({length: Math.max(0, Math.min(8, total - index))}, (_, offset) => ({track: `Song ${index + offset + 1}`}))})}});
+  await app.connect(); app.nodes.get('now-playing').click(); await app.settle();
+  app.nodes.get('open-playlist').click(); await app.settle();
+  total = 2; app.nodes.get('playlist-next').click(); await app.settle();
+  assert.match(app.nodes.get('playlist-status').textContent, /1–2 of 2/);
+  assert.equal(app.nodes.get('playlist-tracks').children.length, 2);
+  assert.equal(app.nodes.get('playlist-prev').disabled, true);
+});
+
+test('an input change clears an open queue even before track metadata arrives', async () => {
+  const app = await launch(undefined, {remote: {info: {}, queue: () => ({max_line: 1, track_info: [{track: 'Queued song'}]})}});
+  await app.connect(); app.nodes.get('now-playing').click(); await app.settle();
+  app.nodes.get('open-playlist').click(); await app.settle();
+  assert.equal(app.nodes.get('playlist-tracks').children.length, 1);
+  app.remote.input = 'cd'; await app.poll();
+  assert.equal(app.nodes.get('playlist-tracks').children.length, 0);
+  assert.match(app.nodes.get('playlist-status').textContent, /Playback changed/);
+});
+
+test('artist click finds Deezer search from an unrelated cold-start menu and opens releases', async () => {
+  const artist = 'Скрябін';
+  const root = {layer: 0, menu: 'Deezer', items: [{text: 'Search', attribute: 2}]};
+  const app = await launch(undefined, {remote: {layer: 3, menu: 'Old playlist', items: [{text: 'Old song', attribute: 4}], info: {artist, track: 'Я живу'},
+    control(params, remote) {
+      if (params.type === 'return') Object.assign(remote, root);
+      else if (remote.menu === 'Deezer') Object.assign(remote, {layer: 1, menu: 'Search', items: [{text: 'Artists', attribute: 10}]});
+      else if (remote.menu === 'Artists') Object.assign(remote, {layer: 3, menu: artist, items: [{text: 'Albums', attribute: 2}, {text: 'Singles & EPs', attribute: 2}]});
+    },
+    search(params, remote) { assert.equal(params.string, artist); Object.assign(remote, {layer: 2, menu: 'Artists', items: [{text: artist, attribute: 2}, ...Array.from({length: 39}, (_, i) => ({text: `Other artist ${i}`, attribute: 2}))]}); }
+  }});
+  await app.connect(); app.nodes.get('now-playing').click(); await app.settle(); app.calls.length = 0;
+  app.nodes.get('browse-artist').click(); for (let i = 0; i < 10; i++) await app.settle();
+  assert.equal(app.nodes.get('track-panel').hidden, true);
+  assert.equal(app.nodes.get('menu-title').textContent, artist);
+  assert.match(app.nodes.get('menu').textContent, /Albums/); assert.match(app.nodes.get('menu').textContent, /Singles/);
+  assert.equal(app.calls.filter(c => c.route === 'netusb/setSearchString').length, 1);
+  assert.equal(app.calls.some(c => c.route === 'netusb/getListInfo' && c.params.index > 0), false, 'a first-page artist match does not scan the remaining results');
+  assert.equal(app.calls.some(c => /setPlayback|setInput|setPower/.test(c.route) || c.params?.type === 'play'), false);
+});
+
+for (const location of ['Albums', 'Singles & EPs', 'missing']) {
+  test(`album click searches this artist's paginated releases: ${location}`, async () => {
+    const artist = 'Скрябін', album = 'Казки', parents = [];
+    const releases = [{text: 'Albums', attribute: 2}, {text: 'Singles & EPs', attribute: 2}];
+    const app = await launch(undefined, {remote: {items: [{text: 'Search', attribute: 10}], info: {artist, album, track: 'Я живу'},
+      search(params, remote) { assert.equal(params.string, artist); parents.push({layer: remote.layer, menu: remote.menu, items: remote.items}); Object.assign(remote, {layer: 1, menu: 'Artists', items: [{text: artist, attribute: 2}]}); },
+      control(params, remote) {
+        if (params.type === 'return') { Object.assign(remote, parents.pop()); return; }
+        assert.equal(params.type, 'select');
+        const selected = remote.items[params.index].text;
+        parents.push({layer: remote.layer, menu: remote.menu, items: remote.items});
+        const items = selected === artist ? releases : selected === album ? [{text: 'Я живу', attribute: 4}] : Array.from({length: 10}, (_, i) => ({text: i === 9 && selected === location ? album : `Other release ${i}`, attribute: 2}));
+        Object.assign(remote, {layer: remote.layer + 1, menu: selected, items});
+      }
+    }});
+    await app.connect(); app.nodes.get('now-playing').click(); await app.settle(); app.calls.length = 0;
+    assert.equal(app.nodes.get('browse-album').disabled, false);
+    app.nodes.get('browse-album').click(); for (let i = 0; i < 30; i++) await app.settle();
+    if (location === 'missing') {
+      assert.equal(app.nodes.get('menu-title').textContent, artist);
+      assert.match(app.nodes.get('message').textContent, /not found/);
+    } else {
+      assert.equal(app.nodes.get('menu-title').textContent, album);
+      assert.match(app.nodes.get('menu').textContent, /Я живу/);
+      assert.equal(app.calls.some(c => c.route === 'netusb/getListInfo' && c.params.index === 8), true);
+      app.nodes.get('back').click(); await app.settle();
+      assert.equal(app.nodes.get('menu-title').textContent, location);
+    }
+    assert.equal(app.calls.some(c => /setPlayback|setInput|setPower/.test(c.route) || c.params?.type === 'play'), false);
+  });
+}
+
+test('album browsing is disabled for missing album or artist metadata and standby', async () => {
+  const app = await launch(undefined, {remote: {info: {artist: 'Artist', album: 'Album', track: 'Song'}}});
+  await app.connect();
+  assert.equal(app.nodes.get('browse-album').disabled, false);
+  for (const info of [{artist: 'Artist', track: 'Song'}, {album: 'Album', track: 'Song'}, {artist: 'Artist', album: 'a'.repeat(129), track: 'Song'}]) {
+    app.remote.info = info; await app.poll(); assert.equal(app.nodes.get('browse-album').disabled, true);
+  }
+  app.remote.info = {artist: 'Artist', album: 'Album', track: 'Song'}; app.remote.power = 'standby'; await app.poll();
+  assert.equal(app.nodes.get('browse-album').disabled, true);
+});
+
+test('clock and calendar follow local time and update immediately after resume', async () => {
+  const app = await launch();
+  const date = app.nodes.get('room-date'), clock = app.nodes.get('room-time');
+  assert.ok(clock.textContent.length > 3); assert.ok(date.textContent.length > 8);
+  assert.ok(app.nodes.get('player').contains(clock));
+  assert.equal(app.nodes.get('appearance').contains(clock), false);
+  const before = clock.attributes.datetime;
+  app.document.visibilityState = 'hidden'; app.advance(86400000); await app.poll();
+  assert.equal(clock.attributes.datetime, before);
+  app.document.visibilityState = 'visible'; app.document.onvisibilitychange();
+  const expected = new Date(Date.now() + 86400000);
+  assert.equal(date.attributes.datetime, `${expected.getFullYear()}-${String(expected.getMonth()+1).padStart(2,'0')}-${String(expected.getDate()).padStart(2,'0')}`);
+  assert.notEqual(clock.attributes.datetime, before);
+});
+
+test('Ukrainian TVs show localized pairing, appearance and playlist controls', async () => {
+  const app = await launch(undefined, {language: 'uk-UA', remote: {queue: () => ({max_line: 0})}});
+  assert.equal(app.nodes.get('pair-companion').textContent, 'Підключити телефон і ТВ');
+  assert.equal(app.nodes.get('surface-clear').textContent, 'Прозора');
+  await app.connect(); app.nodes.get('now-playing').click(); await app.settle();
+  app.nodes.get('open-playlist').click(); await app.settle();
+  assert.equal(app.nodes.get('playlist-status').textContent, 'Поточний список відтворення Yamaha порожній.');
 });

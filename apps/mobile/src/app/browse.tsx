@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Keyboard, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, TextInput, View } from 'react-native';
 import { useLocalSearchParams, usePathname } from 'expo-router';
 import { canBrowseSource, validBrowseAction } from '@mosaicast/musiccast';
 import { sourceLabel } from '@mosaicast/i18n';
-import { BackHeader, Button, Card, Copy, IconButton, ErrorNotice, Screen, ScrollArea, styles } from '../components/ui';
+import { ActionRow, Button, Card, Copy, IconButton, ErrorNotice, Screen, ScrollArea, styles } from '../components/ui';
 import { useApp } from '../state/app';
 
 export default function Browse() {
@@ -31,8 +31,7 @@ function Catalog({ input }: { input?: string }) {
   function search() {
     if (searchAction && validBrowseAction(searchAction) && !disabled && !busy) { Keyboard.dismiss(); setSelectedSearch(undefined); void browseAction(searchAction); }
   }
-  return <Screen header={<>
-    <BackHeader title={t('browse')}/>
+  return <Screen title={t('browse')} header={<>
     <View style={styles.spread}><View style={{ flex: 1, minWidth: 0 }}>
       <Copy kind="small" lines={1}>{source ? sourceLabel(locale, source.id, source.name) : t('browseSource')}</Copy>
       <Copy kind="heading" lines={1} accessibilityRole="header">{page?.title || source?.name}</Copy>
@@ -49,11 +48,12 @@ function Catalog({ input }: { input?: string }) {
   </View>}>
     {!available && <Copy>{t('browseUnavailable')}</Copy>}
     <ScrollArea resetKey={page ? `${page.input}:${page.layer}:${page.title}:${page.index}` : undefined}>
+      {available && !page && !error && <ActivityIndicator accessibilityLabel={t('loading')} color={colors.accent}/>}
       {page && !page.items.length && <Copy>{t('browseEmpty')}</Copy>}
       {page?.items.map(item => <View key={`${page.input}:${page.layer}:${page.title}:${item.index}`} style={styles.smallStack}>
         <View style={[styles.row, { alignItems: 'flex-start' }]}>
-          <View style={{ flex: 1, minWidth: 0 }}><Button label={item.text || t('searchCatalog')}
-            icon={!item.selectable && !item.searchable && item.playable ? 'play' : undefined}
+          <View style={{ flex: 1, minWidth: 0 }}><ActionRow label={item.text || t('searchCatalog')}
+            icon={item.searchable ? 'search' : !item.selectable && item.playable ? 'play' : undefined} forward={item.selectable && !item.searchable}
             accessibilityLabel={`${t(item.searchable ? 'search' : item.selectable ? 'openFolder' : 'play')}: ${item.text || t('searchCatalog')}`}
             pending={busy} disabled={disabled || !(item.selectable || item.playable || item.searchable)}
             onPress={() => {
@@ -63,7 +63,10 @@ function Catalog({ input }: { input?: string }) {
           {item.playable && (item.selectable || item.searchable) && <IconButton name="play" label={`${t('play')}: ${item.text}`} pending={busy} disabled={disabled} onPress={() => void browseAction({ type: 'play', token: page.token, index: item.index })}/>}
         </View>
         {searchIndex === item.index && item.searchable && <Card>
-          <Copy kind="small">{t('searchQuery')}</Copy>
+          <View style={styles.spread}>
+            <Copy kind="small" style={{ flex: 1 }}>{t('searchQuery')}</Copy>
+            <IconButton name="close" label={t('close')} onPress={() => { Keyboard.dismiss(); setQuery(''); setSelectedSearch(undefined); }}/>
+          </View>
           <TextInput accessibilityLabel={t('searchQuery')} value={query} onChangeText={setQuery} maxLength={256} returnKeyType="search" onSubmitEditing={search}
             editable={!disabled && !busy} autoFocus autoCorrect={false} style={{ color: colors.text, backgroundColor: colors.raised, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 14, minHeight: 52, fontSize: 16 }}/>
           <Button label={t('search')} pending={busy} disabled={disabled || !searchAction || !validBrowseAction(searchAction)} onPress={search}/>

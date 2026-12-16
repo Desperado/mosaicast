@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, View, useWindowDimensions } from 'react-native';
 import { router, usePathname } from 'expo-router';
 import { sourceLabel } from '@mosaicast/i18n';
 import { canBrowseSource } from '@mosaicast/musiccast';
@@ -10,12 +10,27 @@ import { PlaybackPanel, RadioControls, RadioPresetsButton } from '../../componen
 import { Sources } from '../../components/sources';
 
 export default function Listen() {
-  const { colors, t, locale, snapshot, activeRoom, busy, pendingCommand, refreshing, commandError, execute, real, deviceState, refresh, controlsDisabled, hardwareVolumeUnavailable } = useApp();
+  const { colors, t, locale, preferences, connect, snapshot, activeRoom, busy, pendingCommand, refreshing, commandError, execute, real, deviceState, refresh, controlsDisabled, hardwareVolumeUnavailable } = useApp();
   const { width, height } = useWindowDimensions();
   const focused = usePathname() === '/listen';
   const landscape = width > height;
   const [sourcesOpen, setSourcesOpen] = useState(false);
-  if (!snapshot) return <Screen tab><Copy>{t(commandError ?? 'loading')}</Copy><Button label={t('connectByIP')} disabled={busy} onPress={() => router.push('/connection')}/><Button label={t('settings')} onPress={() => router.push('/settings')}/></Screen>;
+  if (!snapshot) {
+    const companion = preferences.connection === 'companion';
+    const retry = real && !companion && preferences.address && preferences.address === deviceState.host;
+    return <Screen tab>
+      <View style={{ flex: 1, justifyContent: 'center', gap: 16 }}>
+        {busy && <ActivityIndicator color={colors.accent}/>}
+        <Copy kind="heading">{t(busy ? 'connecting' : commandError || (real && !preferences.address) ? 'disconnected' : 'loading')}</Copy>
+        {real && deviceState.host && <Copy>{deviceState.host}</Copy>}
+        {commandError && <Copy accessibilityRole="alert">{t(commandError)}</Copy>}
+        {retry && commandError && <Button primary label={t('tryAgain')} icon="refresh" disabled={busy} onPress={() => void connect(preferences.address)}/>}
+        {real && companion && <Button primary label={t('companion')} disabled={busy} onPress={() => router.push('/companion')}/>}
+        <Button label={t('discoveryTitle')} disabled={busy} onPress={() => router.push('/connection')}/>
+        <Button label={t('settings')} onPress={() => router.push('/settings')}/>
+      </View>
+    </Screen>;
+  }
   const on = snapshot.status.power === 'on';
   const track = snapshot.track;
   const range = snapshot.features.volumeRange;
@@ -36,7 +51,7 @@ export default function Listen() {
     <View style={[styles.row, { gap: 4 }]}>
       {!real && <DemoBadge/>}
       {real && <IconButton size={44} name="refresh" label={t('refresh')} pending={busy} working={refreshing} onPress={() => void refresh()}/>}
-      <IconButton size={44} name="power" label={t(on ? 'standby' : 'powerOn')} pending={busy} working={pendingCommand?.type === 'power'} disabled={disabled || !snapshot.features.controls.includes('power')} onPress={() => void execute({ type: 'power', value: on ? 'standby' : 'on' })}/>
+      {on && <IconButton size={44} name="power" label={t('standby')} pending={busy} working={pendingCommand?.type === 'power'} disabled={disabled || !snapshot.features.controls.includes('power')} onPress={() => void execute({ type: 'power', value: 'standby' })}/>}
       <IconButton size={44} name="settings" label={t('settings')} onPress={() => router.push('/settings')}/>
     </View>
   </View>}>
@@ -47,7 +62,7 @@ export default function Listen() {
           <View style={{ flex: 1, minWidth: 0 }}><Button label={sourceLabel(locale, snapshot.status.input, input?.name ?? snapshot.status.input)} accessibilityLabel={t('sources')} icon="music" onPress={() => setSourcesOpen(true)}/></View>
           {input?.tuner && snapshot.features.tuner?.presets && <View style={{ flex: 1, minWidth: 0 }}><RadioPresetsButton/></View>}
           {input && canBrowseSource(input) && <View style={{ flex: 1, minWidth: 0 }}><Button label={t('browse')} accessibilityLabel={t('browseSource')} pending={busy} disabled={disabled || !on} onPress={() => router.push({ pathname: '/browse', params: { input: input.id } })}/></View>}
-          {real && snapshot.features.bluetoothOutput && <View style={{ flex: 1, minWidth: 0 }}><Button label={t('headphones')} accessibilityLabel={t('bluetoothHeadphones')} onPress={() => router.push('/bluetooth')}/></View>}
+          {real && snapshot.features.bluetoothOutput && <IconButton name="headphones" label={t('bluetoothHeadphones')} onPress={() => router.push('/bluetooth')}/>}
         </View>
       </View>
       <View style={{ flex: landscape ? 1 : undefined, minWidth: 0, justifyContent: 'center', gap: 8 }}>

@@ -6,3 +6,7 @@ node_modules/
 author-signature.xml
 signature1.xml
 app/bundle.js
+
+app/LICENSE
+app/THIRD_PARTY_NOTICES.md
+app/licenses/
