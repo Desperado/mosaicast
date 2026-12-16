@@ -9,6 +9,9 @@ export async function buildApp(defaultHost = '') {
   if (defaultHost !== '' && !privateIPv4(defaultHost)) throw new Error('The Yamaha preset must be a private IPv4 address.');
   const shared = await build({
     stdin: { contents: "export { createTVPeerController } from './peer-controller'; export { beginPeerPairing, beginQRPairing, createPeerInvitation, validPeer } from './peer'; export { privateIPv4 } from './parsers'; export { discoverPeers } from './discovery'; export { canBrowseSource } from './browsing'; export { parsePlayQueue } from './play-queue'; export { default as qrcode } from 'qrcode-generator'; export { en, uk } from '../../../apps/frame/app/copy.js';", resolveDir: fileURLToPath(new URL('../../../packages/musiccast/src/', import.meta.url)), loader: 'ts' },
+    // The curves library calls Object.hasOwn at startup. Chrome 85 lacks it.
+    define: { 'Object.hasOwn': 'hasOwnPropertyCompat' },
+    banner: { js: 'const hasOwnPropertyCompat = (object, key) => Object.prototype.hasOwnProperty.call(object, key);' },
     bundle: true, format: 'iife', globalName: 'companionAPI', target: 'chrome85', write: false,
   });
   const files = ['companion.js', 'protocol.js', 'metadata.js', 'artist-scene.js', 'demo.js', 'app.js'];
