@@ -16,7 +16,7 @@
         }
       },
       "bundleIdentifier": "io.github.desperado.mosaicast",
-      "buildNumber": "22"
+      "buildNumber": "27"
     },
     "android": {
       "permissions": [
@@ -32,6 +32,14 @@
     "plugins": [
       "expo-router",
       "expo-localization",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "enableSceneSupport": true
+          }
+        }
+      ],
       "./plugins/local-network.cjs",
       "expo-secure-store",
       [

@@ -11,6 +11,7 @@ function fixture() {
   const adapter = {
     read: async () => { reads++; if (failRead) throw new Error('offline'); return snapshot(); },
     execute: async () => { writes++; value++; if (gate) await gate.promise; if (failWrite) throw new Error('uncertain'); return snapshot(); },
+    playQueue: async () => { throw new BrowseError('browseUnavailable'); },
     browse: async () => { if (gate) await gate.promise; return page(); },
     browseAction: async () => { menuWrites++; return { page: page() }; },
   };
@@ -317,4 +318,40 @@ test('shared menu pages follow navigation on the other screen without granting i
     assert.equal(session.state.browse, undefined);
     await tv.observe(); assert.equal(tv.state.menu, undefined);
   } finally { session.disconnect(); }
+});
+
+test('TV queue reads keep phone menu ownership and a queue failure does not stale playback', async () => {
+  const f = fixture(), phone = f.client('phone'), tv = f.client('tv');
+  f.adapter.playQueue = async index => ({start: index, total: 1, playingIndex: 0, tracks: [{index: 0, title: 'Song', artist: '', album: ''}]});
+  await f.coordinator.poll(); await phone.reconcile(); await phone.browse('deezer'); await tv.read();
+  assert.equal((await tv.playQueue()).tracks[0].title, 'Song');
+  assert.equal(f.coordinator.state.menuOwner, 'phone');
+  f.adapter.playQueue = async () => { throw new BrowseError('browseUnavailable'); };
+  await assert.rejects(tv.playQueue(), e => e.code === 'browseUnavailable');
+  assert.equal(f.coordinator.state.freshness, 'fresh');
+  assert.equal(f.coordinator.state.menuOwner, 'phone');
+  assert.equal(f.writes, 0); assert.equal(f.menuWrites, 0);
+});
+
+test('older phones never receive unknown queue requests and remain controllable', async () => {
+  const f = fixture(), exchange = f.exchange('tv'), sent = [];
+  const tv = new CompanionController(host, async req => {
+    if (req) sent.push(req.operation.type);
+    const reply = await exchange(req);
+    delete reply.state.supportsQueueRead;
+    return reply;
+  });
+  await tv.reconcile();
+  await assert.rejects(tv.playQueue(), e => e.code === 'browseUnavailable');
+  await tv.execute(volume);
+  assert.deepEqual(sent, ['reconcile', 'command']);
+  assert.equal(f.writes, 1);
+});
+
+test('queue requests only allow a bounded integer index', () => {
+  assert.ok(validCompanionRequest(request(1, {type: 'queue', index: 8})));
+  for (const index of [-1, 65000, 1.5, '8', undefined]) {
+    assert.equal(validCompanionRequest(request(1, {type: 'queue', index})), false);
+  }
+  assert.equal(validCompanionRequest(request(1, {type: 'queue', index: 0, extra: true})), false);
 });

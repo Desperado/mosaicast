@@ -27,3 +27,13 @@ for address in ["10.1.2.3", "172.16.1.2", "172.31.1.2", "192.168.1.2"] {
 let live = LocalAddress.read()
 check(live["address"].map(LocalAddress.privateIPv4) == true || ["WIFI_UNAVAILABLE", "WIFI_NO_IPV4", "WIFI_NONPRIVATE_IPV4", "INTERFACE_READ_FAILED"].contains(live["code"] ?? ""), "Reader must return a validated address or a fixed code")
 print("Native Wi-Fi selection and interface reader passed")
+
+for json in [#"{"main":{"volume":18}}"#, #"{"main":{"power":"standby"}}"#, #"{"netusb":{"play_time":8,"play_info_updated":true}}"#, #"{"system":{"bluetooth_info_updated":true}}"#, #"{"tuner":{"play_info_updated":true}}"#] {
+  check(ReceiverEvents.invalidates(Data(json.utf8)), "A receiver change requires a read")
+}
+for json in ["", "broken", "[]", #"{"main":null}"#, #"{"zone2":{"volume":10}}"#, #"{"netusb":{"play_time":8}}"#] {
+  check(!ReceiverEvents.invalidates(Data(json.utf8)), "Ignore malformed, unrelated and time-only events")
+}
+let receiverEvents = ReceiverEvents()
+check(receiverEvents.start(host: "8.8.8.8", local: "192.168.1.2") { _ in fatalError() } == 0, "Never listen for a public host")
+receiverEvents.stop()

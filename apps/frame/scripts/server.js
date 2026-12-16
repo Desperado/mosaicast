@@ -1,11 +1,12 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import companionAPI from '../../../packages/musiccast/dist/index.js';
 import { validateRequest } from '../app/protocol.js';
 import { albumArtPath } from '../app/metadata.js';
 
 // Return only fields the UI needs; account and device identifiers never leave the proxy.
-export function publicResponse(route, data, host) {
+export function publicResponse(route, data, host, index = 0) {
   const pick = (value, keys) => Object.fromEntries(keys.filter(k => value?.[k] !== undefined).map(k => [k, value[k]]));
   let result = pick(data, ['response_code']);
   if (route === 'system/getDeviceInfo') Object.assign(result, pick(data, ['model_name', 'api_version']));
@@ -26,12 +27,19 @@ export function publicResponse(route, data, host) {
     Object.assign(result, pick(data, ['input', 'menu_layer', 'menu_name', 'index', 'max_line']));
     result.list_info = (data.list_info || []).map(v => pick(v, ['text', 'attribute']));
   }
+  if (route === 'netusb/getPlayQueue' && data.response_code === 0) {
+    const queue = companionAPI.parsePlayQueue(data, index);
+    result.index = queue.start;
+    result.max_line = queue.total;
+    result.playing_index = queue.playingIndex;
+    result.track_info = queue.tracks.map(({ title, artist, album }) => ({ track: title, artist, album }));
+  }
   return result;
 }
 
 const assets = { '/': ['index.html', 'text/html'], '/index.html': ['index.html', 'text/html'], '/styles.css': ['styles.css', 'text/css'], '/bundle.js': ['bundle.js', 'text/javascript'], '/icon.svg': ['icon.svg', 'image/svg+xml'] };
 assets['/themes.css'] = ['themes.css', 'text/css'];
-assets['/assets/yamaha.svg'] = ['assets/yamaha.svg', 'image/svg+xml'];
+assets['/assets/receiver.svg'] = ['assets/receiver.svg', 'image/svg+xml'];
 assets['/assets/artist-orbits.svg'] = ['assets/artist-orbits.svg', 'image/svg+xml'];
 for (const font of ['Caprasimo', 'Figtree', 'InstrumentSerif', 'InstrumentSans', 'Archivo', 'IBMPlexSans', 'IBMPlexMono']) {
   assets[`/fonts/${font}.ttf`] = [`fonts/${font}.ttf`, 'font/ttf'];
@@ -81,13 +89,13 @@ export function createServer(upstream = fetch) {
           if (size > 131072) throw new Error('Response too large.');
           chunks.push(Buffer.from(chunk));
         }
-        return reply(200, publicResponse(payload.route, JSON.parse(Buffer.concat(chunks).toString('utf8')), payload.host));
+        return reply(200, publicResponse(payload.route, JSON.parse(Buffer.concat(chunks).toString('utf8')), payload.host, payload.params?.index));
       }
       if (req.method === 'GET' && req.url === '/$WEBAPIS/webapis/webapis.js') { res.writeHead(200, { 'Content-Type': 'application/javascript' }); res.end(''); return; }
       if (req.method !== 'GET' || !Object.hasOwn(assets, req.url)) return reply(404, { error: 'Not found.' });
       const [name, type] = assets[req.url];
       const content = await readFile(new URL(`../app/${name}`, import.meta.url));
-      res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8`, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; connect-src 'self' https://lrclib.net https://*:8093 http://*:8095; object-src 'none'; base-uri 'none'; frame-ancestors 'none'", 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8`, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; connect-src 'self' https://lrclib.net https://*:8093 http://*:8095; object-src 'none'; base-uri 'none'; frame-ancestors 'none'", 'Cache-Control': 'no-store' });
       res.end(content);
     } catch { reply(502, { error: 'Device unavailable.' }); }
   });

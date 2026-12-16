@@ -6,7 +6,8 @@ A Samsung TV app for choosing Yamaha MusicCast sources and browsing music, inclu
 
 Choose **Connection → Connect phone + TV** and follow the root
 [coordinator guide](../../docs/companion.md). This mode coordinates directly with the iPhone and stores pairing in Tizen Key
-Manager. No computer runs while listening. Compare the digits on both screens. **Refresh** explicitly reconciles uncertain
+Manager. Scan the TV QR code with Mosaicast on iPhone. Compare digits on both
+screens when using manual pairing. **Refresh** explicitly reconciles uncertain
 results. Another client's menu requires **Take over menu** before browsing. Radio
 controls in Now Playing use only reported FM/DAB capabilities. Direct mode retains
 the source application's standalone behavior; change modes explicitly in Connection.
@@ -42,9 +43,16 @@ Lyrics use [LRCLIB’s public API](https://lrclib.net/docs), without an account 
 
 Choose **Appearance** at the top of the screen to compare four styles from the supplied Frame Music Directions boards: **Warm Gallery** (warm paper, framed cards and an olive player), **Listening Room Noir** (dark room, serif type and a focused-item preview), **Record Store** (cobalt navigation, numbered sleeves and bold borders), and **Quiet Precision** (compact ruled lists and restrained blue accents). Three additional dark palettes preserve those layouts: **Gallery Night** (dark olive and soft peach), **Record Store After Hours** (ink blue, muted sleeves and amber), and **Midnight Precision** (deep navy and cool blue). The light styles now use muted paper and grey surfaces to reduce large bright areas on a TV. Themes cover Browse, Now Playing, Sources, dialogs, lyrics and the player. Fonts and their OFL licenses are bundled locally; theme changes make no device requests.
 
-Appearance also offers **Glass** (the default) and **Solid** surfaces, saved independently of the theme. Glass places readable song titles on translucent dark cards over artist backgrounds and matching artwork, with a brighter border for remote focus. Static translucent layers work without blur support on the TV. **Help** in the main navigation contains Remote, Playback, Connection, and Artwork & lyrics topics; playback instructions and setup notes live there rather than on each music card.
+In **Now playing**, open the artist or album to browse matching Deezer releases.
+**Current playlist** reads up to eight tracks per page without changing playback
+or taking over a shared menu. Queue support depends on firmware and input. Paired
+mode also needs a coordinating phone build that supports queue reads. Press
+**Back** once to close the playlist and return focus to **Current playlist**.
+Press **Back** again to leave Now Playing.
 
-Tap the remote circle directions for normal focus navigation. With a music card focused, hold **Left / Right** for at least 550 ms to open the previous / next page of eight items. Within an artist collection opened through an **Artists** list, hold **Up / Down** to open the previous / next artist, including from nested albums. These shortcuts also work from the Artists list relative to the focused artist. Each hold navigates once, stops at collection boundaries, and sends no playback, power, or input-switch command. Shared Yamaha menus are checked again before navigation and selection; a changed menu requires choosing again. Hold timing and artist navigation still need checking with the physical TV remote.
+Appearance offers **Clear**, **Glass** (the default) and **Solid** surfaces, saved independently of the theme. Glass places readable song titles on translucent dark cards over artist backgrounds and matching artwork, with a brighter border for remote focus. Static translucent layers work without blur support on the TV. **Help** in the main navigation contains Remote, Playback, Connection, and Artwork & lyrics topics; playback instructions and setup notes live there rather than on each music card.
+
+Tap the remote circle directions for normal focus navigation. With a music card focused, hold **Left / Right** for at least 550 ms to open the previous / next page of eight items. Within an artist collection opened through an **Artists** list, hold **Up / Down** to open the previous / next artist, including from nested albums. These shortcuts also work from the Artists list relative to the focused artist. Keep holding to continue and release to stop. Navigation stops at collection boundaries or errors. Shared Yamaha menus are checked again before navigation and selection; a changed menu requires choosing again. Hold timing and artist navigation still need checking with the physical TV remote.
 
 Use arrows and OK to preview a style; Back closes the chooser and restores your screen and focus. Your choice is saved locally. Existing Light/Dark preferences remain available as **Classic Light / Classic Dark**. With no saved choice, **Gallery Night** is the default. Saved theme choices are preserved. Noir, Record Store and After Hours use horizontal top navigation: Left/Right moves between destinations and Down enters content. Gallery, Precision and the classic styles use the sidebar navigation described above.
 
@@ -52,7 +60,7 @@ The [Claude Design handoff](CLAUDE-DESIGN-HANDOFF.md) records the design brief, 
 
 Use **Power on Yamaha** and **Standby Yamaha** to send explicit power commands. Standby is the device’s normal off state and stops listening. The buttons follow the advertised power capability and confirmed state; power changes do not select an input or request playback. Remote power on requires Network Standby already enabled through MusicCast or the Yamaha settings. The app does not change that setting. If the device stops responding in standby, it reports the connection failure; restore network access or use the Yamaha remote.
 
-The locally packaged [official Yamaha logo](https://www.yamaha.com/_common2/images/logo_yamaha_waves.svg) shows power state: full colour with a lit green indicator when on, dimmed with an outlined indicator in standby, and dimmed with a solid muted indicator when status is unavailable. The status remains available to screen readers and in the logo’s tooltip, and follows the existing ten-second status refresh.
+The generic [receiver icon](app/assets/README.md) shows the receiver’s power state. Its tooltip and screen reader label include the current status.
 
 ## Sources and connectivity
 
@@ -90,20 +98,30 @@ The `app/` directory is a Tizen web application, with its own `config.xml`. In s
 
 1. Install [Tizen Studio and Samsung’s TV extension](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/installing-tv-sdk.html), including the Samsung Certificate Extension.
 2. On the TV’s Apps screen, enter **12345** to open Developer Mode. Enable it, enter this Mac’s LAN IP, and restart the TV. Keep the Mac, TV and Yamaha on the same network. See [Samsung’s device setup guide](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html).
-3. From the repository root run `npm run build --workspace @mosaicast/frame`, then import `app/` as an existing Tizen web project. In Certificate Manager, create a Samsung TV certificate profile with your TV’s device identifier. Keep certificate files and signing passwords outside this repository.
+3. From the repository root run `npm run build --workspace @mosaicast/frame`, then import `apps/frame/app/` as an existing Tizen web project. In Certificate Manager, create a Samsung TV certificate profile with your TV’s device identifier. Keep certificate files and signing passwords outside this repository.
 4. Connect to the TV in Device Manager and grant permission to install applications. Select the certificate profile, then run the project as a Tizen Web Application. Samsung’s tooling builds and signs the `.wgt` package.
 5. Open Frame Music on the TV, choose **Connection**, and enter the Yamaha’s address once. Later launches reconnect automatically to the saved device, including after the TV restarts and opens the app again. This does not configure the TV to launch the app automatically at power-on.
 
-Samsung preserves local storage during app updates but clears it when the app is uninstalled; see [Samsung's data storage FAQ](https://developer.samsung.com/smarttv/develop/faq/data-and-file-handling.html). For a personalised TV package that can reconnect even after a full uninstall/reinstall, run `npm run build -- --yamaha-host 192.168.1.20` with your device's private IPv4 address before staging/signing the package. That preset is embedded only in the ignored generated bundle, not the source. A valid saved address takes priority over the preset. A regular `npm run build` removes the preset and produces the generic setup experience. A changed DHCP address still requires updating Connection or using a router DHCP reservation.
+Samsung preserves local storage during app updates but clears it when the app is uninstalled; see [Samsung's data storage FAQ](https://developer.samsung.com/smarttv/develop/faq/data-and-file-handling.html). For a personalised TV package that can reconnect even after a full uninstall/reinstall, run `npm run build --workspace @mosaicast/frame -- --yamaha-host 192.168.1.20` with your device's private IPv4 address before staging/signing the package. That preset is embedded only in the ignored generated bundle, not the source. A valid saved address takes priority over the preset. A regular `npm run build --workspace @mosaicast/frame` removes the preset and produces the generic setup experience. A changed DHCP address still requires updating Connection or using a router DHCP reservation.
 
-The Tizen tools are not installed in this workspace, so no signed package or physical TV installation is claimed. No rooting is required. This first version is the on-TV music app; Frame Art Mode image uploads and an iPhone interface are separate work.
+The web build and the signed TV package are separate steps. With Tizen CLI on
+your path, run `tizen build-web -- apps/frame/app` after the npm build to check
+the unsigned web project. Signing and installation require a Samsung TV
+certificate profile. Use the [device checklist](../../docs/companion-validation.md)
+for pairing, recovery and playback checks on a physical TV.
 
 ## Development
 
 ```sh
 npm test --workspace @mosaicast/frame
 npm run build --workspace @mosaicast/frame
+npm run test:layout --workspace @mosaicast/frame
 ```
+
+The layout check uses Playwright Chromium and a simulated receiver behind the
+local preview proxy. It checks eight-track playlist pages, the current song,
+player overlap and Back navigation in English and Ukrainian at 720p and 1080p.
+It exercises all nine themes and blocks requests outside the preview server.
 
 The tests cover private host validation, endpoint restrictions, paged indices, search request formatting, serial device requests, errors, preview server protection and parsing the bundled TV script. The UI tests also run the actual bundle without `Object.hasOwn` or `Element.replaceChildren`, check Back against changed shared menus, and check dialog focus and keyboard shortcuts. Source tests cover main-zone capabilities, browsing without writes, confirmed input/power changes, unavailable Deezer/player information and blocking network playback after an external source change. Metadata tests cover independent preloading, stale responses, text-only rendering, provider matching, cache expiry and safe, size-bounded artwork proxying. `npm start` builds the app automatically. The build combines the source modules into one classic script to avoid module-loading restrictions in packaged TV widgets. Requests are serialized because MusicCast menu requests can hold the device busy for up to 30 seconds. The app validates the current menu before acting because MusicCast phone apps share its navigation state.
 

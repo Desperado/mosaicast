@@ -1,20 +1,11 @@
 # Samsung Frame integration handoff
 
-The computer-free phone + TV integration is already implemented in Mosaicast's
-`apps/frame` and shared adapter. PR #12 is merged into `main`. PR #13 adds phone
-Bluetooth controls and preserves that integration while resolving its merge.
-No changes have been applied to the separate `samsung-frame-tv` workspaces.
+Use `apps/frame` for the integrated TV app and `packages/musiccast` for the
+adapter shared with the phone. The [Frame Music import](frame-provenance.md)
+includes QR pairing, held remote navigation, Deezer shortcuts and read-only
+playlist pages. Compare future upstream changes against the recorded revision.
 
-## Choose the source of future TV work
-
-Use this repository's `apps/frame` as the integrated TV source. It preserves the
-imported themes, remote navigation, artwork, lyrics and notices. Read
-[source provenance](frame-provenance.md) before moving code between repositories.
-The original workspace may have newer presentation changes; compare those before
-porting, and preserve them rather than replacing the entire app blindly.
-
-If TV development must continue in the separate repository, port the integration
-as a connected change, including these dependencies:
+Keep these pieces together when updating the TV app.
 
 - `apps/frame/app/companion.js`: semantic adapter, pairing storage, discovery,
   shared menus, tuner state and lifecycle.
@@ -35,8 +26,9 @@ presets do not belong in source control. Keep third-party asset/font notices.
 
 Follow [the coordinator guide](companion.md) for the full contract. Both apps
 contain coordinator logic, but the phone coordinates while both are available.
-The TV discovers the phone on the private `/24`; pairing requires matching digits
-and approval on both screens. Pairing is stored in iOS SecureStore and Tizen Key
+The TV discovers the phone on the private `/24`. Scan the TV QR with the
+iPhone, or match digits and approve on both screens for manual setup.
+The apps verify pairing storage in iOS SecureStore and Tizen Key
 Manager. The browser TV preview keeps pairing only in memory.
 
 On phone loss the TV waits 60 seconds and requires Refresh before writes. On TV
@@ -50,7 +42,7 @@ updates cannot clear uncertainty. Menu ownership and Take over menu remain share
 while focus and themes stay local. Background/hidden apps stop active coordination.
 Demo must never construct a real receiver client.
 
-## What PR #13 adds, and what remains TV work
+## Phone Bluetooth controls and remaining TV work
 
 The shared adapter and coordinator accept `bluetoothOutput` (boolean),
 `bluetoothScan` (`start`), `bluetoothConnect` (12 hexadecimal address characters),
@@ -65,8 +57,8 @@ devices, show updating/uncertain states, and label Yamaha volume as speaker volu
 Headphone volume is adjusted on the headphones. Phone-local hidden headphone
 preferences are not receiver pairing removal and are not synchronized to the TV.
 
-The 30-second idle cadence and bounded three-second requested-search cadence in
-PR #13 apply to direct phone mode. Shared mode retains its two-second coordinator
+The 30-second idle Bluetooth list interval and bounded three-second search interval
+apply to direct phone mode. Shared mode retains its two-second coordinator
 receiver updates; standalone TV polling retains its existing behavior.
 
 ## Build and acceptance
