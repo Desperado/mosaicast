@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const path = require('node:path');
+const plist = require('@expo/plist').default;
 const test = require('node:test');
 const { compileModsAsync, withPlugins } = require('expo/config-plugins');
 const configure = require('../app.config.js');
@@ -41,6 +43,12 @@ test('local and preview apps coexist with the official app on both platforms', (
 test('the production iOS app registers a window scene delegate for iOS 27 launch', async () => {
   const projectRoot = path.resolve(__dirname, '..');
   const app = structuredClone(resolve(profiles.production.env.APP_VARIANT));
+  // SDK 58 supplies the scene in the native template before config plugins run.
+  const template = path.join(path.dirname(require.resolve('expo/package.json')), 'template.tgz');
+  const readTemplate = file => execFileSync('tar', ['-xOzf', template, `package/ios/HelloWorld/${file}`], { encoding: 'utf8' });
+  assert.match(readTemplate('SceneDelegate.swift'), /class SceneDelegate: ExpoAppSceneDelegate\b/);
+  assert.match(readTemplate('AppDelegate.swift'), /class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider\b/);
+  app.ios.infoPlist = { ...plist.parse(readTemplate('Info.plist')), ...app.ios.infoPlist };
   const config = withPlugins({ ...app, _internal: { projectRoot } }, app.plugins);
   const { ios } = await compileModsAsync(config, {
     projectRoot,
@@ -51,7 +59,7 @@ test('the production iOS app registers a window scene delegate for iOS 27 launch
   const scenes = ios.infoPlist.UIApplicationSceneManifest?.UISceneConfigurations;
   assert.equal(
     scenes?.UIWindowSceneSessionRoleApplication?.[0]?.UISceneDelegateClassName,
-    'EXExpoAppSceneDelegate',
+    '$(PRODUCT_MODULE_NAME).SceneDelegate',
   );
 });
 
