@@ -1,4 +1,5 @@
-import type { Features, Status, Track } from './types';
+import { parseTunerFeatures } from './tuner';
+import type { BluetoothDevice, BluetoothState, Features, Status, Track } from './types';
 
 export function privateIPv4(host: string): boolean {
   if (!/^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(host)) return false;
@@ -25,16 +26,39 @@ export function parseFeatures(data: Record<string, unknown>): Features {
   const inputs = strings(zone.input_list);
   const sources = (Array.isArray(system.input_list) ? system.input_list : []).map(record)
     .filter(item => typeof item.id === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(item.id) && inputs.includes(item.id))
-    .map(item => ({ id: item.id as string, name: sourceName(item.id as string), networkPlayer: item.play_info_type === 'netusb' }));
+    .map(item => ({ id: item.id as string, name: sourceName(item.id as string), networkPlayer: item.play_info_type === 'netusb', tuner: item.play_info_type === 'tuner' }));
   if (!sources.length) throw new Error('This Yamaha does not advertise supported inputs.');
   const range = Array.isArray(zone.range_step) ? zone.range_step.map(record).find(item => item.id === 'volume') : undefined;
   const min = finite(range?.min), max = finite(range?.max), step = finite(range?.step);
   const labels: Record<string, string> = { wired_lan: 'Ethernet', wireless_lan: 'Wi-Fi', wireless_direct: 'Wireless Direct', network_standby: 'Network standby', airplay: 'AirPlay', bluetooth_tx_setting: 'Bluetooth output' };
   return {
-    controls: strings(zone.func_list), sources,
+    controls: strings(zone.func_list), sources, tuner: parseTunerFeatures(data.tuner),
     connectivity: strings(system.func_list).filter(id => labels[id]).map(id => labels[id]),
+    bluetoothOutput: strings(system.func_list).includes('bluetooth_tx_setting'),
     volumeRange: min !== undefined && max !== undefined && step !== undefined && min < max && step > 0 ? { min, max, step } : undefined,
   };
+}
+
+export function parseBluetoothDevice(value: unknown): BluetoothDevice {
+  const data = record(value);
+  if (typeof data.address !== 'string' || !/^[\da-f]{12}$/i.test(data.address)) throw new Error('Invalid Bluetooth address.');
+  return {
+    address: data.address.toUpperCase(), name: text(data.name).slice(0, 128).trim(),
+    type: ['loudspeaker', 'headphone', 'handsfree_device'].includes(String(data.type)) ? data.type as BluetoothDevice['type'] : 'unknown',
+  };
+}
+
+export function parseBluetoothInfo(data: Record<string, unknown>): BluetoothState {
+  if (typeof data.bluetooth_tx_setting !== 'boolean') throw new Error('Bluetooth output status is unavailable.');
+  const device = record(data.bluetooth_device);
+  if (typeof device.connected !== 'boolean') throw new Error('Bluetooth connection status is unavailable.');
+  return { enabled: data.bluetooth_tx_setting, connected: device.connected ? parseBluetoothDevice(device) : undefined, updating: false, devices: [] };
+}
+
+export function parseBluetoothList(data: Record<string, unknown>): Pick<BluetoothState, 'updating' | 'devices'> {
+  if (typeof data.updating !== 'boolean' || !Array.isArray(data.device_list) || data.device_list.length > 128) throw new Error('Bluetooth device list is unavailable.');
+  const devices = data.device_list.map(parseBluetoothDevice);
+  return { updating: data.updating, devices: devices.filter((device, index) => devices.findIndex(item => item.address === device.address) === index) };
 }
 
 export function parseStatus(data: Record<string, unknown>): Status {
