@@ -2,10 +2,17 @@ import ExpoModulesCore
 import Security
 
 public final class MosaicastPeerModule: Module {
+  private let events = ReceiverEvents()
   private let server = PeerHTTP()
   public func definition() -> ModuleDefinition {
     Name("MosaicastPeer")
-    Events("request")
+    Events("request", "receiverChanged")
+    Function("startReceiverEvents") { (host: String) -> Int in
+      self.events.start(host: host, local: LocalAddress.read()["address"] ?? "") { [weak self] port in
+        self?.sendEvent("receiverChanged", ["port": port])
+      }
+    }
+    Function("stopReceiverEvents") { self.events.stop() }
     OnCreate {
       self.server.request = { [weak self] id, method, path, body in
         self?.sendEvent("request", ["id": id, "method": method, "path": path, "body": body])
@@ -25,7 +32,7 @@ public final class MosaicastPeerModule: Module {
       guard SecRandomCopyBytes(kSecRandomDefault, length, &bytes) == errSecSuccess else { throw NSError(domain: "MosaicastPeer", code: 2) }
       return bytes.map { String(format: "%02x", $0) }.joined()
     }
-    OnAppEntersBackground { self.server.stop() }
-    OnDestroy { self.server.stop() }
+    OnAppEntersBackground { self.events.stop(); self.server.stop() }
+    OnDestroy { self.events.stop(); self.server.stop() }
   }
 }

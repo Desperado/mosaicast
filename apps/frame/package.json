@@ -4,13 +4,18 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prebuild": "npm run build --workspace @mosaicast/musiccast",
     "build": "node scripts/build.js",
     "prestart": "npm run build",
     "start": "node scripts/server.js",
     "pretest": "npm run build --workspace @mosaicast/musiccast",
-    "test": "node --test"
+    "test": "node --test",
+    "test:layout": "npm run build && node scripts/check-layout.js"
   },
   "engines": {
     "node": ">=22"
+  },
+  "dependencies": {
+    "qrcode-generator": "2.0.4"
   }
 }

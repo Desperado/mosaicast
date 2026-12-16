@@ -23,6 +23,6 @@ export function deviceController(host: string): Controller {
       return result as T;
     } finally { clearTimeout(timer); }
   }
-  return { mode: 'device', host, read: () => request('read'), execute: command => request('command', { command }),
+  return { mode: 'device', host, read: scope => request('read', { scope }), execute: command => request('command', { command }),
     browse: (input, index = 0) => request('browse', { input, index }), browseAction: action => request('browse-action', { action }) };
 }

@@ -1,8 +1,10 @@
-# Yamaha logo
+# Original artwork
 
-`yamaha.svg` is the unmodified official Yamaha Corporation logo downloaded on
-2026-10-17 from https://www.yamaha.com/_common2/images/logo_yamaha_waves.svg,
-linked by https://www.yamaha.com/en/.
+Frame Music supplies the generic receiver in `receiver.svg` and the artist
+illustration in `artist-orbits.svg`. The [MIT notice](../../../../licenses/frame-music-MIT.txt)
+covers these illustrations. The receiver replaces the Yamaha logo from the
+original import. Its appearance reflects the connected receiver’s power state.
 
-Yamaha's logo and trademarks belong to Yamaha Corporation. The app packages the
-SVG locally and uses CSS opacity and grayscale to indicate receiver power state.
+The app icon and CSS demo cover are original artwork. Live album artwork comes
+from the receiver and remains subject to its owners’ rights. See the
+[notices](../../../../THIRD_PARTY_NOTICES.md) and [source history](../../../../docs/frame-provenance.md).

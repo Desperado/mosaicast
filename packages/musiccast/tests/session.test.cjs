@@ -120,22 +120,22 @@ test('silent polls keep controls enabled and serialize a tap instead of discardi
   assert.equal(writes, 1);
 });
 
-test('idle polling waits 30 seconds after connect, manual refresh and commands', async () => {
+test('fallback polling waits five seconds after connect, manual refresh and commands', async () => {
   let now = 0, reads = 0;
   const notifications = [];
   const session = new DeviceSession(() => ({ read: async () => { reads++; return snapshot; }, execute: async () => snapshot }), value => notifications.push(value), () => now);
   await session.connect(host);
   notifications.length = 0;
-  for (now = 1000; now <= 60000; now += 1000) await session.poll();
-  assert.equal(reads, 3); // Initial read, then two refreshes in one minute.
+  for (now = 1000; now <= 10000; now += 1000) await session.poll();
+  assert.equal(reads, 3); // Initial read, then two refreshes.
   assert.ok(notifications.every(state => state.busy === false));
   now = 65000; await session.refresh();
-  now = 94000; await session.poll();
+  now = 69000; await session.poll();
   assert.equal(reads, 4);
   await session.execute({ type: 'power', value: 'on' });
-  now = 95000; await session.poll();
+  now = 70000; await session.poll();
   assert.equal(reads, 4);
-  now = 124000; await session.poll();
+  now = 74000; await session.poll();
   assert.equal(reads, 5);
 });
 
@@ -154,9 +154,9 @@ test('failed automatic reads back off to one and two minutes; manual refresh rem
   now = 211000; fail = false; await session.refresh();
   assert.equal(reads, 5);
   assert.equal(session.state.phase, 'connected');
-  now = 240000; await session.poll();
+  now = 215999; await session.poll();
   assert.equal(reads, 5);
-  now = 241000; await session.poll();
+  now = 216000; await session.poll();
   assert.equal(reads, 6);
 });
 
@@ -167,10 +167,10 @@ test('only a requested Bluetooth search polls quickly and only for thirty second
   await session.connect(host);
   await session.execute({ type: 'bluetoothScan', value: 'start' });
   for (now = 1000; now <= 60000; now += 1000) await session.poll();
-  assert.equal(reads, 12); // Initial, ten quick search reads, one normal read.
+  assert.equal(reads, 17); // Initial, ten quick search reads, six fallback reads.
   now = 61000; updating = false; await session.refresh();
   now = 64000; await session.poll();
-  assert.equal(reads, 13);
+  assert.equal(reads, 18);
 });
 
 test('a failed silent read blocks its queued command; a replaced connection cannot receive an old queued tap', async () => {
@@ -376,4 +376,67 @@ test('a coordinator rejection before dispatch asks for Refresh without claiming 
     failRead = true; await session.refresh();
     assert.equal(session.state.error, 'refreshRequired');
   }
+});
+
+test('events coalesce, survive an in-flight read and stop on background and replacement', async () => {
+  let reads = 0, stops = 0;
+  const listeners = [];
+  const gate = deferred();
+  const session = new DeviceSession(() => ({
+    read: async () => ++reads === 2 ? gate.promise : snapshot,
+    listen: change => { listeners.push(change); return () => { stops++; }; },
+  }), () => {}, () => 0);
+  await session.connect(host);
+  listeners[0](); listeners[0]();
+  const first = session.poll();
+  listeners[0](); await session.poll();
+  gate.resolve(snapshot); await first;
+  assert.equal(reads, 2);
+  await session.poll(); await session.poll();
+  assert.equal(reads, 3);
+  session.setForeground(false);
+  listeners[0](); await session.poll();
+  assert.equal(reads, 3);
+  assert.equal(stops, 1);
+  session.setForeground(true); await session.poll();
+  assert.equal(reads, 4);
+  await session.connect('192.168.1.51');
+  listeners[1](); await session.poll();
+  assert.equal(reads, 5);
+  session.disconnect();
+  assert.equal(stops, 3);
+});
+
+test('notifications never bypass the explicit refresh after an uncertain command', async () => {
+  let reads = 0, writes = 0, changed;
+  const session = new DeviceSession(() => ({
+    read: async () => { reads++; return snapshot; },
+    execute: async () => { writes++; throw new Error('unknown'); },
+    listen: notify => { changed = notify; return () => {}; },
+  }));
+  await session.connect(host);
+  await session.execute({ type: 'power', value: 'on' });
+  changed(); await session.poll();
+  assert.equal(session.state.needsRefresh, true);
+  assert.equal(reads, 1);
+  assert.equal(writes, 1);
+  await session.refresh();
+  assert.equal(session.state.needsRefresh, false);
+});
+
+test('a failed connection releases its listener and late notifications cannot refresh the next receiver', async () => {
+  const callbacks = [];
+  let reads = 0, stopped = 0;
+  const session = new DeviceSession(() => ({
+    read: async () => { if (++reads === 1) throw new Error('offline'); return snapshot; },
+    listen: change => { callbacks.push(change); return () => stopped++; },
+  }), () => {}, () => 0);
+  assert.equal(await session.connect(host), false);
+  assert.equal(stopped, 1);
+  assert.equal(await session.connect('192.168.1.51'), true);
+  callbacks[0]();
+  await session.poll();
+  assert.equal(reads, 2);
+  session.disconnect();
+  assert.equal(stopped, 2);
 });

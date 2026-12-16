@@ -1,6 +1,12 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { defaults, parsePreferences, resolveLanguage, resolveAppearance, preferenceWriter, bluetoothDeviceKey, updateHiddenBluetoothDevices } = require('../src/state/preferences.ts');
+// Use the compiled shared package as in the other native Node tests.
+require('node:module').registerHooks({
+  resolve(specifier, context, next) {
+    return next(specifier === '@mosaicast/musiccast' ? require.resolve('../../../packages/musiccast/dist/index.js') : specifier, context);
+  },
+});
+const { defaults, rememberReceivers, parsePreferences, resolveLanguage, resolveAppearance, preferenceWriter, bluetoothDeviceKey, updateHiddenBluetoothDevices } = require('../src/state/preferences.ts');
 
 test('saved preferences restore only known fields and reject corrupt or unknown versions', () => {
   assert.deepEqual(parsePreferences(null), defaults);
@@ -62,7 +68,7 @@ test('removed headphones stay removed after reload and can be restored for one Y
   const restored = parsePreferences(JSON.stringify({ ...defaults, hiddenBluetoothDevices: hidden }));
   assert.ok(restored.hiddenBluetoothDevices.includes(bluetoothDeviceKey(first, address)));
   assert.deepEqual(updateHiddenBluetoothDevices(restored.hiddenBluetoothDevices, first), [bluetoothDeviceKey(other, address)]);
-  assert.deepEqual(parsePreferences('{"version":1,"mode":"device","address":"192.168.1.40"}'), { ...defaults, mode: 'device', address: first });
+  assert.deepEqual(parsePreferences('{"version":1,"mode":"device","address":"192.168.1.40"}'), { ...defaults, mode: 'device', address: first, receivers: [{ host: first, model: 'Yamaha' }] });
 });
 
 test('removed headphone records reject malformed values and stay bounded', () => {
@@ -72,4 +78,21 @@ test('removed headphone records reject malformed values and stay bounded', () =>
   const many = Array.from({ length: 600 }, (_, index) => bluetoothDeviceKey('192.168.1.40', index.toString(16).padStart(12, '0')));
   assert.equal(parsePreferences(JSON.stringify({ ...defaults, hiddenBluetoothDevices: many })).hiddenBluetoothDevices.length, 512);
   assert.equal(updateHiddenBluetoothDevices(many, '192.168.1.41', '001122334455').length, 512);
+});
+
+test('saved receivers survive restart, deduplicate by IP and do not opt demo users in', () => {
+  const a = { host: '192.168.1.40', model: 'CD-NT670D' };
+  const b = { host: '192.168.1.41', model: 'RX-V4A' };
+  const receivers = rememberReceivers([a, b], [{ ...b, model: 'RX-A2A', extra: true }]);
+  assert.deepEqual(receivers, [{ host: b.host, model: 'RX-A2A' }, a]);
+  const dirty = [null, {}, { host: '8.8.8.8' }, { host: 'localhost' }, { host: '192.168.1.255' }, ...receivers, b];
+  const saved = parsePreferences(JSON.stringify({ version: 1, address: a.host, receivers: dirty }));
+  assert.deepEqual(saved.receivers, receivers);
+  assert.equal(saved.mode, 'demo');
+  assert.deepEqual(parsePreferences(JSON.stringify({ version: 1, address: a.host })).receivers, []);
+  assert.deepEqual(parsePreferences(JSON.stringify({ version: 1, address: a.host, mode: 'device', connection: 'companion' })).receivers, []);
+  assert.deepEqual(parsePreferences(JSON.stringify({ ...saved, receivers: [] })).receivers, []);
+  const many = rememberReceivers([], Array.from({ length: 60 }, (_, i) => ({ host: '10.0.0.' + (i + 1), model: 'X'.repeat(100) })));
+  assert.equal(many.length, 32);
+  assert.equal(many[0].model.length, 80);
 });
