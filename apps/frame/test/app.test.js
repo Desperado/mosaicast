@@ -117,7 +117,7 @@ async function launch(tizen, { storage = new Map(), storageUnavailable = false, 
   runInContext('Object.hasOwn = undefined', context);
   beforeStart?.(document);
   // Observe only in memory; never log or capture the invitation credential.
-  const bundle = (await buildApp(defaultHost)).replace('const code = frameInvitation(savedHost());', 'const code = frameInvitation(savedHost()); onInvitation?.(code);');
+  const bundle = (await buildApp(defaultHost)).replace('qrInvitation = code.invitation;', '$& onInvitation?.(code);');
   await runInContext(bundle, context);
   if (nodes.get('device-name').textContent === 'Preview mode') assert.equal(nodes.get('menu').children.length, 7, nodes.get('message').textContent);
   const key = (key, keyCode, shiftKey = false, repeat = false, timeStamp) => {
@@ -1368,7 +1368,10 @@ for (const unavailable of [false, true]) test(`QR setup ${unavailable ? 'blocks 
     assert.equal(app.nodes.get('overlay').hidden, true);
     assert.equal(app.nodes.get('connection-badge').textContent, 'COMPANION CONNECTED', 'new QR setup completes its read-only refresh automatically');
     assert.ok([...records.values()].some(raw => JSON.parse(raw).record.key === phoneRecord.key));
-    const restarted = await launch(tizen, { storage, companionFetch });
+    storage.set('yamaha-host', '192.168.1.99');
+    let invitedReceiver;
+    const restarted = await launch(tizen, { storage, companionFetch,
+      onInvitation: code => { invitedReceiver = code.invitation.receiver; } });
     assert.equal(restarted.nodes.get('connection-badge').textContent, 'REFRESH CONNECTION');
     restarted.nodes.get('refresh').click(); await restarted.settle();
     assert.equal(restarted.nodes.get('connection-badge').textContent, 'COMPANION CONNECTED');
@@ -1376,6 +1379,9 @@ for (const unavailable of [false, true]) test(`QR setup ${unavailable ? 'blocks 
     restarted.nodes.get('open-playlist').click(); await restarted.settle();
     assert.match(restarted.nodes.get('playlist-tracks').textContent, /Paired song/);
     assert.equal(restarted.calls.length, 0);
+    restarted.nodes.get('settings').click(); restarted.nodes.get('pair-companion').click();
+    assert.equal(invitedReceiver, phoneRecord.receiver);
+    restarted.nodes.get('close-dialog').click();
   }
   assert.equal(app.calls.length, 0); phone.close();
 });

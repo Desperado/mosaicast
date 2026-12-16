@@ -77,7 +77,9 @@ test('TV verifies its durable record before the phone saves; explicit retry reco
   const priorFetch = globalThis.fetch, priorTizen = globalThis.tizen;
   const store = keyStore(); let saves = 0, loseReply = false;
   const { phone, fetcher } = freshService(async record => {
-    assert.ok(savedCompanion()?.key === record.key); saves++;
+    assert.ok(!savedCompanion());
+    assert.ok([...store.data.values()].some(raw => JSON.parse(raw).record.key === record.key));
+    saves++;
   });
   try {
     globalThis.tizen = { keymanager: store.manager };
@@ -90,6 +92,28 @@ test('TV verifies its durable record before the phone saves; explicit retry reco
     const record = await pending.confirm(); assert.equal(saves, 1);
     assert.ok(savedCompanion()?.key === record.key);
     assert.equal(store.data.size, 1);
+  } finally { globalThis.fetch = priorFetch; globalThis.tizen = priorTizen; }
+});
+
+test('a failed phone save keeps the confirmed TV pairing active until explicit retry', async () => {
+  const priorFetch = globalThis.fetch, priorTizen = globalThis.tizen;
+  const store = keyStore();
+  try {
+    globalThis.tizen = { keymanager: store.manager };
+    const first = freshService(); globalThis.fetch = first.fetcher;
+    const initial = await pairFrame(url); first.phone.approve();
+    const old = await initial.confirm();
+    let fail = true;
+    const next = freshService(async () => { if (fail) throw new Error('Save failed'); });
+    globalThis.fetch = next.fetcher;
+    const pending = await pairFrame(url); next.phone.approve();
+    await assert.rejects(pending.confirm(), /phone has not confirmed/);
+    assert.ok(savedCompanion()?.key === old.key);
+    assert.equal(store.data.size, 2);
+    fail = false;
+    const replacement = await pending.confirm();
+    assert.ok(replacement.key !== old.key && savedCompanion()?.key === replacement.key);
+    assert.equal(store.data.size, 2);
   } finally { globalThis.fetch = priorFetch; globalThis.tizen = priorTizen; }
 });
 

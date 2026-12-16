@@ -4,6 +4,7 @@ import companionAPI from '../../../packages/musiccast/dist/index.js';
 
 export const tvCopy = /^uk/.test(globalThis.navigator?.language || '') ? uk : en;
 const legacyPairingSlot = 'mosaicast-peer-v1';
+const candidateSlot = 'mosaicast-peer-pending';
 const pairingSlots = ['mosaicast-peer-v2-a', 'mosaicast-peer-v2-b'];
 let previewPairing;
 function peerRandom(length) {
@@ -32,17 +33,22 @@ export function savedCompanion() {
   if (!store) return globalThis.tizen ? undefined : previewPairing;
   return pairingSlotsSaved(store)[0]?.record;
 }
-async function saveFramePairing(value) {
+async function saveFramePairing(value, staged) {
   const store = globalThis.tizen?.keymanager;
   if (!store) {
     if (globalThis.tizen) throw storageError();
-    previewPairing = value; return;
+    if (!staged) previewPairing = value;
+    return;
   }
   const latest = pairingSlotsSaved(store)[0];
   if (latest?.record.id === value.id && latest.record.key === value.key && latest.record.url === value.url && latest.record.receiver === value.receiver) return;
   // Write the other slot, then read it back. Never remove the current record first.
-  const name = pairingSlots.find(slot => slot !== latest?.name);
+  const name = staged ? candidateSlot : pairingSlots.find(slot => slot !== latest?.name);
   const raw = JSON.stringify({ revision: (latest?.revision || 0) + 1, record: value });
+  if (staged) {
+    const candidate = readPairingSlot(store, name);
+    if (candidate && JSON.stringify(candidate.record) === JSON.stringify(value)) return;
+  }
   try {
     try { store.removeData({ name }); } catch (error) { if (error.name !== 'NotFoundError') throw error; }
     await new Promise((resolve, reject) => {
@@ -58,9 +64,15 @@ export async function pairFrame(url, invitation) {
   const pending = invitation ? await companionAPI.beginQRPairing(url, invitation, peerRandom) : await companionAPI.beginPeerPairing(url, peerRandom);
   return { comparison: pending.comparison, confirm: async () => {
     // Do not commit on the phone until this TV has a durable, verified copy.
-    await saveFramePairing(pending.record);
-    try { return await pending.confirm(); }
+    await saveFramePairing(pending.record, true);
+    try { await pending.confirm(); }
     catch { throw new Error(tvCopy.phoneNotSaved); }
+    // Only confirmed records participate in startup selection. Keep the staged
+    // copy until the other slot has been written and verified, even on retry.
+    await saveFramePairing(pending.record, false);
+    try { globalThis.tizen?.keymanager?.removeData({ name: candidateSlot }); }
+    catch { /* An unused candidate is ignored on startup and replaced on the next pairing. */ }
+    return pending.record;
   } };
 }
 export function frameInvitation(receiver) {

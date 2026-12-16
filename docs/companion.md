@@ -40,7 +40,9 @@ proves possession of the QR secret through encrypted `/peer/qr/prepare`, and
 receives the receiver address. HKDF derives a pairing key bound to the phone's
 boot identifier. The TV must save and read back its candidate record before
 calling `/peer/pair/confirm`; the iPhone saves to device-only SecureStore and
-reads it back before acknowledging. A failed phone save appears on iPhone.
+reads it back before acknowledging. The TV keeps the candidate in a separate
+Key Manager slot until the phone confirms. If the phone save fails, the iPhone
+shows an error and the TV retains its previous confirmed pairing on restart.
 Only the pairing acknowledgement can be requested again after a lost reply;
 this never retries a Yamaha command. Successful saved pairs use the existing
 session protocol after restarting without scanning again.

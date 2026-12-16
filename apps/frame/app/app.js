@@ -711,7 +711,7 @@ function showPairingQR() {
   $('pairing-qr').hidden = true; $('qr-status').textContent = '';
   manualPairing(false); $('retry-qr').hidden = true; $('dialog-error').textContent = '';
   try {
-    const code = frameInvitation(savedHost()); qrInvitation = code.invitation;
+    const code = frameInvitation(!isDemo && client ? client.host : savedHost()); qrInvitation = code.invitation;
     $('pairing-qr').src = code.image; $('pairing-qr').hidden = false; $('qr-status').textContent = tvCopy.tvQRWaiting;
     void searchQRPhone(attempt);
   } catch (error) { $('dialog-error').textContent = error.message; }
