@@ -8,7 +8,7 @@ const origin = 'http://localhost:8091';
 async function fixture(run) {
   const calls = [];
   const server = createBridge(host => ({
-    read: async () => { calls.push({ host, read: true }); return { model: 'Example' }; },
+    read: async scope => { calls.push({ host, read: true, scope }); return { model: 'Example' }; },
     execute: async command => { calls.push({ host, command }); return { model: 'Example' }; },
     browse: async (input, index) => { calls.push({ host, input, index }); return { title: 'Example menu' }; },
     browseAction: async action => { calls.push({ host, action }); if (action.token === '99') throw new BrowseError('uncertainError'); return { page: { title: 'Example menu' } }; },
@@ -28,6 +28,15 @@ async function fixture(run) {
   try { await run(send, calls); }
   finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 }
+
+test('bridge preserves playback-only polls and rejects invalid scopes before reading', async () => fixture(async (send, calls) => {
+  const host = '192.168.1.50';
+  for (const scope of [null, false, 'all', ['playback']]) {
+    assert.equal((await send({ host, scope }, {}, '/read')).status, 400);
+  }
+  assert.equal((await send({ host, scope: 'playback' }, {}, '/read')).status, 200);
+  assert.deepEqual(calls, [{ host, read: true, scope: 'playback' }]);
+}));
 
 test('bridge rejects foreign/no origins and rebinding hosts before touching a device', async () => fixture(async (send, calls) => {
   for (const headers of [{ Origin: 'https://evil.example' }, { Origin: '' }, { Host: 'evil.example' }]) {
@@ -70,7 +79,7 @@ test('bridge read sends no writes; accepted command is executed once', async () 
   assert.equal(result.headers.get('cache-control'), 'no-store');
   const command = { type: 'power', value: 'standby' };
   assert.equal((await send({ host: '192.168.1.50', command })).status, 200);
-  assert.deepEqual(calls, [{ host: '192.168.1.50', read: true }, { host: '192.168.1.50', command }]);
+  assert.deepEqual(calls, [{ host: '192.168.1.50', read: true, scope: undefined }, { host: '192.168.1.50', command }]);
 }));
 
 test('bridge validates Bluetooth commands and dispatches each accepted request once', async () => fixture(async (send, calls) => {

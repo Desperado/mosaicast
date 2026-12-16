@@ -84,7 +84,9 @@ test('idle Bluetooth polling performs only two read cycles per minute with no de
   await session.connect('192.168.1.50');
   fixture.calls.length = 0;
   for (now = 1000; now <= 60000; now += 1000) await session.poll();
-  assert.deepEqual(fixture.calls, ['getStatus', 'getBluetoothInfo', 'getBluetoothDeviceList', 'getStatus', 'getBluetoothInfo', 'getBluetoothDeviceList']);
+  const halfMinute = [...Array(6).fill('getStatus'), 'getBluetoothInfo', 'getBluetoothDeviceList'];
+  assert.deepEqual(fixture.calls, [...halfMinute, ...halfMinute]);
+  assert.equal(session.state.snapshot.bluetooth.enabled, true);
   assert.deepEqual(fixture.writes, []);
 });
 

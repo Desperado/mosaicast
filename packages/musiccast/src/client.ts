@@ -1,5 +1,6 @@
 import { parsePresets, parseTuner } from './tuner';
 import { CommandRejectedError } from './command-error';
+import { parsePlayQueue, validQueueIndex } from './play-queue';
 import { parseBluetoothInfo, parseBluetoothList, parseFeatures, parseStatus, parseTrack, privateIPv4, record } from './parsers';
 import { BrowseError, canBrowseSource, parseBrowsePage, sameBrowsePage, validBrowseAction, validBrowseIndex } from './browsing';
 import type { BluetoothCommand, BluetoothState, BrowseAction, BrowsePage, BrowseResult, Command, Controller, Features, Snapshot, Status } from './types';
@@ -56,15 +57,28 @@ export class MusicCastClient implements Controller {
     finally { this.operating = false; }
   }
 
-  read(): Promise<Snapshot> { return this.operation(() => this.readSnapshot()); }
+  read(scope?: 'playback'): Promise<Snapshot> { return this.operation(() => this.readSnapshot(scope)); }
 
-  private async readSnapshot(): Promise<Snapshot> {
+  playQueue(index = 0) {
+    return this.operation(async () => {
+      if (!validQueueIndex(index)) throw new Error('Invalid playlist index.');
+      const features = this.features || await this.capabilities();
+      const status = parseStatus(await this.request('main/getStatus'));
+      if (status.power !== 'on' || !features.sources.some(source => source.id === status.input && source.networkPlayer)) throw new Error('Playlist unavailable for this input.');
+      return parsePlayQueue(await this.request('netusb/getPlayQueue', { index: String(index) }), index);
+    });
+  }
+
+  private async readSnapshot(scope?: 'playback'): Promise<Snapshot> {
     if (!this.features) {
       const device = await this.request('system/getDeviceInfo');
       this.model = typeof device.model_name === 'string' ? device.model_name.slice(0, 80) : 'Yamaha';
       await this.capabilities();
     }
-    return this.snapshot(parseStatus(await this.request('main/getStatus')));
+    const status = parseStatus(await this.request('main/getStatus'));
+    // Avoid reloading the headphone list on every volume change or playback tick.
+    const bluetooth = scope === 'playback' && status.power === 'on' ? this.lastSnapshot?.bluetooth : undefined;
+    return this.snapshot(status, bluetooth);
   }
 
   private async readBluetooth(): Promise<BluetoothState> {

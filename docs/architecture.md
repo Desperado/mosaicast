@@ -37,7 +37,8 @@ busy state. Rooms and playback are session-only fixtures; they are never saved
 as discovered hardware. CD and radio examples hide unsupported track controls.
 
 AsyncStorage holds one versioned preferences record: appearance, language,
-onboarding completion, selected demo/device mode, a private IPv4 address, and up to
+onboarding completion, selected demo/device mode, the selected private IPv4 address, up to
+32 receivers keyed by private IPv4 with their model names, and up to
 512 hidden Bluetooth entries keyed by receiver host and headphone address. System preferences
 follow React Native's color-scheme hook and Expo Localization's locale hook;
 unsupported system languages fall back to English. Writes are queued in order,
@@ -49,16 +50,25 @@ an address, reads model/capabilities/status,
 then saves the mode/address only after connecting. A saved device reconnects on
 launch with reads only. A saved address without an explicit device mode remains
 in demo mode. Switching to demo invalidates the session and sends no commands.
+User-initiated discovery also remembers results without selecting them.
+The old direct address migrates on load and receives its model on connection.
+Forgetting a receiver clears its selection and closes an active direct session.
+Only one receiver is active at a time.
 
 `DeviceSession` serializes reads and commands and drops late responses after a
 connection changes. Failed reads mark displayed state stale and disable commands.
 Any failed command conservatively requires an explicit successful refresh before
-another write. In direct phone mode, routine foreground polling waits 30 seconds after a completed
-read or command. Automatic refreshes do not set UI busy state; an enabled control
+another write. Direct iOS connections advertise an ephemeral UDP port on Wi-Fi.
+Packets must come from the selected IP. Changes to main, netusb, tuner or system
+schedule a read on the next one-second tick. The app ignores time-only packets
+and advances the progress bar locally while playing. It never uses packet values
+to set controls. A five-second fallback refresh runs on all direct clients.
+Idle Bluetooth list reads remain on a 30-second interval.
+Automatic refreshes leave controls enabled. An enabled control
 reserves its command and waits for any in-flight read instead of dropping the tap.
 No reads or commands overlap within a connection. Polling pauses outside the live
 room, while the app is inactive/backgrounded, and in hidden browser tabs. Resume
-respects the same freshness deadline. Failed reads back off to one, then two
+requests a fresh read subject to backoff and pending command recovery. Failed reads back off to one, then two
 minutes; an explicit refresh remains immediate. A requested Bluetooth search
 uses three-second reads for at most 30 seconds, then the normal interval.
 Shared mode uses the active coordinator's existing two-second receiver updates;
@@ -79,8 +89,8 @@ are rejected. Reads, menu operations and commands share one client lock.
 
 The private-address check is deliberately conservative: hostnames, IPv6,
 loopback, public addresses, and addresses ending in .0/.255 are unsupported.
-There is no authentication flow, event
-listener, persistent capability caching, room grouping, absolute-volume slider, or persisted device registry yet.
+There is no authentication flow, persistent capability caching, room grouping
+or absolute-volume slider.
 Connectivity labels describe advertised support, not enabled settings.
 
 Bluetooth output is exposed only for devices advertising `bluetooth_tx_setting`
@@ -111,9 +121,10 @@ raw errors. Default-route classification does not gate LAN access. The pure adap
 scans only its `/24` range, skipping the phone, with 12 workers and 1.2-second abortable probes to the fixed
 `system/getDeviceInfo` endpoint. Non-success, malformed, redirected or oversized
 responses are ignored; only successful Yamaha-shaped responses with a model name
-appear. Results are not persisted or automatically connected. Screen blur,
-backgrounding, manual entry, selecting a result and demo mode cancel outstanding
-probes and discard late results. The browser module never requests a public IP.
+appear. Discovery saves each receiver's private IPv4 address and model locally
+without connecting to it. Screen blur, backgrounding, manual entry, selecting
+a result and demo mode cancel outstanding probes and discard late results.
+The browser module never requests a public IP.
 
 This bounded HTTP fallback avoids a multicast entitlement, but does not discover
 the actual subnet mask, search other ranges or replace SSDP. Permission denial
@@ -249,7 +260,15 @@ Yamaha controllers remain outside this lease and the final check/write gap remai
 
 The native iPhone listener is foreground-only on private Wi-Fi IPv4 port 8095.
 TV discovery searches a bounded `/24` and checks descriptors against the probed IP.
-Pairing uses committed X25519, HKDF-SHA256 and both-screen short-code confirmation.
+QR pairing uses a five-minute invitation. Manual pairing uses committed X25519
+and both-screen short-code confirmation. Both paths use HKDF-SHA256 and verify
+local storage before reporting success. See the [pairing protocol](companion.md).
+
+The optional `supportsQueueRead` field identifies coordinators that accept the
+read-only `queue` operation. It says nothing about receiver support. The adapter
+checks the active source and power, then returns at most eight tracks of display
+metadata without taking a browse lease. Older peers retain normal playback controls.
+
 XChaCha20-Poly1305 protects application messages with direction, session, boot and
 counter checks. Discovery is untrusted. Native storage uses SecureStore / Tizen
 Key Manager; browser previews use memory. Demo creates no real client.

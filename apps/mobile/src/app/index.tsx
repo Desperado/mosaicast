@@ -1,17 +1,18 @@
 import { View, Text, useWindowDimensions } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useApp } from '../state/app';
-import { Button, Copy, Mosaic, Screen, styles } from '../components/ui';
+import { Button, Copy, IconButton, Mosaic, LoadingScreen, Screen, styles } from '../components/ui';
 
 export default function Welcome() {
   const { ready, preferences, savePreferences, startDemo, colors, t } = useApp();
   const { width, height } = useWindowDimensions();
   const { welcome } = useLocalSearchParams<{ welcome?: string }>();
-  if (!ready) return <Screen><Copy>{t('loading')}</Copy></Screen>;
+  if (!ready) return <LoadingScreen/>;
   if (preferences.demoStarted && welcome !== '1') return <Redirect href="/(tabs)/listen"/>;
 
   return <Screen>
     <View style={[styles.row, { justifyContent: 'flex-end', flexWrap: 'wrap' }]}>
+      {preferences.demoStarted && <View style={{ marginRight: 'auto' }}><IconButton name="back" label={t('back')} onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/listen')}/></View>}
       <Button label="English" selected={preferences.language === 'en'} onPress={() => void savePreferences({ language: 'en' })}/>
       <Button label="Українська" selected={preferences.language === 'uk'} onPress={() => void savePreferences({ language: 'uk' })}/>
     </View>
@@ -22,8 +23,8 @@ export default function Welcome() {
       <Copy color={colors.muted} style={{ textAlign: 'center', maxWidth: width > height ? 600 : 310, alignSelf: 'center' }}>{t('welcomeBody')}</Copy>
     </View>
     <View style={styles.smallStack}>
-      <Button label={t('tryDemo')} primary onPress={() => { startDemo(); router.replace('/(tabs)/listen'); }}/>
-      <Button label={t('connectByIP')} icon="connection" onPress={() => router.push('/connection')}/>
+      <Button label={t('discoveryTitle')} icon="connection" primary onPress={() => router.push('/connection')}/>
+      <Button label={t('tryDemo')} onPress={() => { startDemo(); router.replace('/(tabs)/listen'); }}/>
       <Copy kind="small" style={{ textAlign: 'center' }}>{t('independent')}</Copy>
     </View>
   </Screen>;

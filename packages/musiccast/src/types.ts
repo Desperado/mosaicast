@@ -80,14 +80,23 @@ export type Command =
 export interface Controller {
   readonly mode: 'demo' | 'device';
   readonly host?: string;
-  read(): Promise<Snapshot>;
+  read(scope?: 'playback'): Promise<Snapshot>;
   setActive?(active: boolean): void;
   close?(): void;
   reconcile?(): Promise<Snapshot>;
+  listen?(changed: () => void): () => void;
   watch?(listener: (state: { snapshot?: Snapshot; stale: boolean; needsRefresh: boolean; browse?: BrowsePage }) => void): () => void;
   execute(command: Command): Promise<Snapshot>;
   browse(input: string, index?: number, takeover?: boolean): Promise<BrowsePage>;
   browseAction(action: BrowseAction): Promise<BrowseResult>;
+  playQueue?(index?: number): Promise<PlayQueue>;
+}
+
+export interface PlayQueue {
+  start: number;
+  total: number;
+  playingIndex: number | null;
+  tracks: { index: number; title: string; artist: string; album: string }[];
 }
 
 export interface BrowseItem {

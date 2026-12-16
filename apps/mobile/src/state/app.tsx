@@ -4,13 +4,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocales } from 'expo-localization';
 import { themes } from '@mosaicast/design';
 import { translate, type TranslationKey } from '@mosaicast/i18n';
-import { BrowseError, demoController, DeviceSession, type BrowseAction, type DeviceState, type Command, type Snapshot } from '@mosaicast/musiccast';
+import { BrowseError, demoController, DeviceSession, type BrowseAction, type DeviceState, type DiscoveredDevice, type Command, type Snapshot } from '@mosaicast/musiccast';
 import { PhoneCompanion, type PeerStatus } from './phone-companion';
 import { deviceController } from './device-controller';
 import { useHardwareVolume } from './hardware-volume';
 import { lifecycleChange } from './lifecycle';
 import { launchedForPairing } from './pairing-link';
-import { defaults, parsePreferences, preferenceWriter, preferencesKey, resolveAppearance, resolveLanguage, updateHiddenBluetoothDevices, type Preferences } from './preferences';
+import { defaults, parsePreferences, preferenceWriter, preferencesKey, rememberReceivers, resolveAppearance, resolveLanguage, updateHiddenBluetoothDevices, type Preferences } from './preferences';
 
 export const demoRooms = ['livingRoom', 'studio'] as const;
 type DemoRoom = typeof demoRooms[number];
@@ -86,6 +86,22 @@ function useAppState() {
     return () => { active = false; mounted.current = false; };
   }, [controllers, readPreferences]);
 
+  const savePreferences = useCallback(async (patch: Partial<Omit<Preferences, 'version'>>): Promise<boolean> => {
+    if (!ready || storageError === 'loadError') return false;
+    const next = { ...preferencesRef.current, ...patch };
+    preferencesRef.current = next;
+    setPreferences(next);
+    const request = ++latestSave.current;
+    try {
+      await writer(next);
+      if (request === latestSave.current) setStorageError(undefined);
+      return true;
+    } catch {
+      if (request === latestSave.current) setStorageError('saveError');
+      return false;
+    }
+  }, [ready, storageError, writer]);
+
   useEffect(() => {
     if (!ready || launchedForPairing()) return;
     const restored = preferencesRef.current;
@@ -95,6 +111,31 @@ function useAppState() {
       if (restored.address) void session.connect(restored.address);
     }
   }, [ready, session]);
+
+  const saveReceivers = useCallback((devices: DiscoveredDevice[]) => {
+    const current = preferencesRef.current.receivers;
+    const receivers = rememberReceivers(current, devices);
+    if (receivers.length !== current.length || receivers.some((d, i) => d.host !== current[i].host || d.model !== current[i].model)) {
+      void savePreferences({ receivers });
+    }
+  }, [savePreferences]);
+
+  // Upgrade a restored single-address record after its first successful read.
+  const currentModel = deviceState.snapshot?.model;
+  useEffect(() => {
+    if (currentModel && deviceState.host && preferences.mode === 'device' && preferences.connection === 'direct' &&
+        preferences.address === deviceState.host && !companionMode.current) {
+      saveReceivers([{ host: deviceState.host, model: currentModel }]);
+    }
+  }, [currentModel, deviceState.host, preferences.address, preferences.connection, preferences.mode, saveReceivers]);
+
+  function forgetReceiver(host: string) {
+    if (session.state.busy) return;
+    const prefs = preferencesRef.current;
+    const clearAddress = prefs.address === host && prefs.connection !== 'companion';
+    if (!companionMode.current && session.state.host === host) session.disconnect();
+    void savePreferences({ receivers: prefs.receivers.filter(d => d.host !== host), ...(clearAddress ? { address: '' } : {}) });
+  }
 
   // Lifecycle applies in every room: a background companion must stop with its native listener.
   useEffect(() => {
@@ -110,13 +151,16 @@ function useAppState() {
     let foreground = AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
     // A phone companion receives coordinator updates; only direct connections poll Yamaha.
     const poll = () => {
-      if (!companionMode.current && foreground && (Platform.OS !== 'web' || !document.hidden)) void session.poll();
+      const visible = foreground && (Platform.OS !== 'web' || !document.hidden);
+      session.setForeground(visible);
+      if (!companionMode.current && visible) void session.poll();
     };
     const subscription = AppState.addEventListener('change', state => {
       foreground = lifecycleChange(state).foreground;
-      if (foreground) poll();
+      poll();
     });
     if (Platform.OS === 'web') document.addEventListener('visibilitychange', poll);
+    poll();
     const timer = setInterval(poll, 1000);
     return () => {
       clearInterval(timer);
@@ -124,22 +168,6 @@ function useAppState() {
       if (Platform.OS === 'web') document.removeEventListener('visibilitychange', poll);
     };
   }, [activeRoom, session]);
-
-  async function savePreferences(patch: Partial<Omit<Preferences, 'version'>>): Promise<boolean> {
-    if (!ready || storageError === 'loadError') return false;
-    const next = { ...preferencesRef.current, ...patch };
-    preferencesRef.current = next;
-    setPreferences(next);
-    const request = ++latestSave.current;
-    try {
-      await writer(next);
-      if (request === latestSave.current) setStorageError(undefined);
-      return true;
-    } catch {
-      if (request === latestSave.current) setStorageError('saveError');
-      return false;
-    }
-  }
 
   async function resetPreferences(): Promise<boolean> {
     if (!ready || storageError !== 'loadError') return false;
@@ -178,7 +206,8 @@ function useAppState() {
     const success = await session.connect(host);
     if (success) {
       setActiveRoom('device');
-      await savePreferences({ address: host, mode: 'device', demoStarted: true, connection: 'direct' });
+      const receivers = rememberReceivers(preferencesRef.current.receivers, [{ host, model: session.state.snapshot?.model || 'Yamaha' }]);
+      await savePreferences({ address: host, mode: 'device', demoStarted: true, connection: 'direct', receivers });
     }
     return success && session.state.host === host && session.state.phase === 'connected' && preferencesRef.current.mode === 'device';
   }
@@ -262,7 +291,7 @@ function useAppState() {
     pendingCommand: real ? deviceState.pendingCommand : pendingCommands[activeRoom],
     refreshing: real && !!deviceState.refreshing,
     commandError: real ? deviceState.error : commandError === activeRoom ? 'error' as const : undefined,
-    deviceState, real, connect, connectCompanion, peerStatus, approvePeer: () => phoneCompanion.current?.approve(), cancelPeer: () => phoneCompanion.current?.cancelPairing(), takePeerControl: () => phoneCompanion.current?.takeControl(), startDemo, hideBluetoothDevice, hardwareVolumeUnavailable, refresh: () => session.refresh(),
+    deviceState, real, connect, saveReceivers, forgetReceiver, connectCompanion, peerStatus, approvePeer: () => phoneCompanion.current?.approve(), cancelPeer: () => phoneCompanion.current?.cancelPairing(), takePeerControl: () => phoneCompanion.current?.takeControl(), startDemo, hideBluetoothDevice, hardwareVolumeUnavailable, refresh: () => session.refresh(),
     browseState: real ? deviceState : demoBrowse[activeRoom] ?? {}, loadBrowse, browseAction,
     controlsDisabled: real && (deviceState.phase !== 'connected' || deviceState.needsRefresh),
     execute, locale, theme, colors: themes[theme], t: (key: TranslationKey) => translate(locale, key) };

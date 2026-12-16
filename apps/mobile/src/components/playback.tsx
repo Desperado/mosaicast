@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, View, useWindowDimensions } from 'react-native';
 import { radius } from '@mosaicast/design';
 import { sourceLabel } from '@mosaicast/i18n';
@@ -9,7 +9,7 @@ import { Icon } from './icon';
 const frequency = (value?: number) => value === undefined ? 'FM' : `${Number((value / 1000).toFixed(2))} MHz`;
 
 export function PlaybackPanel() {
-  const { snapshot, colors, t, real, locale, activeRoom } = useApp();
+  const { snapshot, colors, t, real, locale, activeRoom, controlsDisabled } = useApp();
   const { width, height, fontScale } = useWindowDimensions();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [failedArtwork, setFailedArtwork] = useState<string>();
@@ -31,13 +31,27 @@ export function PlaybackPanel() {
         : <Icon name={!on ? 'power' : radio ? 'radio' : 'music'} size={artSize * 0.4} color={colors.accent}/>}
     </View>
     <View style={{ flex: compact ? 1 : undefined, minWidth: 0, gap: 4 }}>
-      <Copy kind="label" lines={1}>{radio ? t('radio') : t('nowPlaying')}{on && track ? ` · ${t(track.playback === 'play' ? 'playing' : track.playback === 'pause' ? 'paused' : 'stopped')}` : ''}</Copy>
+      <Copy kind="label" lines={1}>{!on ? sourceLabel(locale, status.input, input?.name ?? status.input) : radio ? t('radio') : t('nowPlaying')}{on && track ? ` · ${t(track.playback === 'play' ? 'playing' : track.playback === 'pause' ? 'paused' : 'stopped')}` : ''}</Copy>
       <Copy kind={compact ? 'heading' : 'title'} lines={2}>{title}</Copy>
-      <Copy kind="small" lines={2}>{subtitle}</Copy>
-      {on && track && track.duration !== undefined && track.duration > 0 && track.elapsed !== undefined && <View style={{ height: 3, marginTop: 8, backgroundColor: colors.border, borderRadius: 2, overflow: 'hidden' }} accessibilityRole="progressbar" accessibilityLabel={t('nowPlaying')} accessibilityValue={{ min: 0, max: track.duration, now: track.elapsed }}>
-        <View style={{ height: '100%', width: `${Math.max(0, Math.min(1, track.elapsed / track.duration)) * 100}%`, backgroundColor: colors.accent }}/>
-      </View>}
+      <Copy kind="small" lines={on ? 2 : 4}>{subtitle}</Copy>
+      {on && track && track.duration !== undefined && track.duration > 0 && track.elapsed !== undefined &&
+        <TrackProgress elapsed={track.elapsed} duration={track.duration} playing={real && !controlsDisabled && track.playback === 'play'} key={JSON.stringify([track.title, track.artist, track.elapsed, track.duration, track.playback])}/>}
     </View>
+  </View>;
+}
+
+function TrackProgress({ elapsed, duration, playing }: { elapsed: number; duration: number; playing: boolean }) {
+  const { colors, t } = useApp();
+  const [offset, setOffset] = useState(0);
+  useEffect(() => {
+    if (!playing) return;
+    const timer = setInterval(() => setOffset(value => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [playing]);
+  const position = Math.max(0, Math.min(duration, elapsed + offset));
+  return <View style={{ height: 3, marginTop: 8, backgroundColor: colors.border, borderRadius: 2, overflow: 'hidden' }}
+    accessible accessibilityRole="progressbar" accessibilityLabel={t('nowPlaying')} aria-valuemin={0} aria-valuemax={duration} aria-valuenow={position}>
+    <View style={{ height: '100%', width: `${position / duration * 100}%`, backgroundColor: colors.accent }}/>
   </View>;
 }
 
