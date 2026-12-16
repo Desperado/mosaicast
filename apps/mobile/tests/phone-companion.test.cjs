@@ -213,3 +213,44 @@ for (const failure of ['address', 'storage', 'listener', 'receiver']) {
     }
   });
 }
+
+test('direct iOS reads advertise only the active receiver event port and tolerate an unavailable socket', async () => {
+  const { deviceController } = require('../src/state/device-controller.ts');
+  const originalFetch = globalThis.fetch;
+  const host = '192.168.1.50';
+  let listener, port = 50231, notifications = 0, stops = 0;
+  globalThis.peerNative = {
+    addListener(event, callback) {
+      assert.equal(event, 'receiverChanged');
+      listener = callback;
+      return { remove() { listener = undefined; } };
+    },
+    startReceiverEvents(address) { assert.equal(address, host); return port; },
+    stopReceiverEvents() { stops++; },
+  };
+  const headers = [];
+  globalThis.fetch = async (_, options) => {
+    headers.push(new Headers(options.headers));
+    throw new Error('test read');
+  };
+  try {
+    const client = deviceController(host);
+    const stop = client.listen(() => { notifications++; });
+    await assert.rejects(client.read(), /test read/);
+    assert.equal(headers[0].get('X-AppPort'), String(port));
+    assert.equal(headers[0].get('X-AppName'), 'MusicCast/0.1.0(iOS)');
+    listener({ port: port + 1 });
+    listener({ port });
+    assert.equal(notifications, 1);
+    stop();
+    assert.equal(listener, undefined);
+    assert.equal(stops, 1);
+    port = 0;
+    const cleanup = client.listen(() => { notifications++; });
+    await assert.rejects(client.read(), /test read/);
+    assert.equal(headers[1].has('X-AppPort'), false);
+    assert.equal(headers[1].has('X-AppName'), false);
+    cleanup();
+    assert.equal(stops, 1);
+  } finally { globalThis.fetch = originalFetch; delete globalThis.peerNative; }
+});

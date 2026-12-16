@@ -28,9 +28,12 @@ lyrics, trademarks, streaming catalogs, or proprietary protocols.
 The Samsung Frame app in `apps/frame` was imported from the owner-authorized
 Desperado/home-entertainment source. Its snapshot hashes and authorization are
 recorded in [Frame provenance](docs/frame-provenance.md). Its bundled typefaces
-retain their original SIL OFL files in `apps/frame/app/fonts`; its Yamaha logo
-retains `apps/frame/app/assets/README.md`. These notices travel with the TV app.
+retain their original SIL OFL files in `apps/frame/app/fonts`.
 
+The TV and queue updates come from [Frame Music](https://github.com/Desperado/frame-music)
+under its [MIT license](licenses/frame-music-MIT.txt). TV QR codes use
+[qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator)
+under its [MIT license](licenses/qrcode-generator.txt). The TV build includes both notices.
 
 Peer pairing and encryption use `@noble/curves` and `@noble/ciphers` (MIT, Paul
 Miller and contributors), with `@noble/hashes` for HKDF/SHA-256. Their package

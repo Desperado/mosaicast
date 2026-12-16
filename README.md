@@ -1,17 +1,23 @@
 # Mosaicast · MosAIcast
 
-An independent, open-source MusicCast controller for iOS and Android, built in
-TypeScript. The aim is a fast, clear listening experience with English and
-Ukrainian, discovered device capabilities, and clear error recovery.
+Choose music on your phone or Samsung Frame and let your Yamaha MusicCast
+receiver play it. Mosaicast is an independent, open-source controller for iOS,
+Android and Samsung Tizen. An iPhone and TV can share one receiver over the home
+network without leaving a computer running.
 
-**Status: early live controller with a separate demo. Not yet a store release.**
+Try the [demo in English or Ukrainian](docs/screenshots/README.md), read the
+[iPhone beta notes](docs/testflight.md), or [set up the TV](apps/frame/README.md).
+
+## Listening
+
 Find a Yamaha on the phone's local network, or connect by private IPv4 to read its main-zone status,
 capabilities and track metadata, and control power, volume, mute, input and
 network/USB playback. Available controls and volume limits come from the device.
 Source browsing offers folders, paging, menu-provided search and playback for
 reported Deezer, PC/NAS, USB and internet-radio inputs. Menu availability and
 actions are read from Yamaha; service login stays in Yamaha's app.
-The selected mode and address persist locally; reconnecting only reads state.
+Choose a saved Yamaha in **Rooms** to switch receivers. The app reconnects to
+the last successful selection on launch and only reads state.
 English/Ukrainian and system/light/dark appearance are supported.
 
 Demo mode uses two fictional rooms and never contacts hardware. Switching to
@@ -34,19 +40,22 @@ packages/design/      Theme, spacing, and radius tokens
 docs/design/         Design prompts, user feedback, and prototype intake
 ```
 
-The iPhone and Samsung Frame share one Yamaha through [direct app coordination](docs/companion.md).
-For work in the separate Samsung TV repository, use the [integration handoff](docs/samsung-frame-handoff.md).
-No computer is needed while listening. With both apps open, the phone coordinates;
-after the phone closes, the TV can take over after a recovery interval and Refresh.
-The TV automatically discovers the phone, and pairing compares digits on both screens.
-A paired phone can take control when the TV is closed through an explicit action.
-Navigation, focus and themes stay local. Standalone and demo modes remain available.
-A new native iPhone build is required; Expo Go and build 7 lack this integration.
+## Listening on the TV
 
-The pending mobile work from the 2026-10-17 handoff has been restored. The TV source
-was imported with the owner's authorization; see [provenance](docs/frame-provenance.md).
-Automated integration checks do not establish physical iPhone/Frame compatibility.
-The simultaneous hardware checks and signed packages remain required before release.
+Open **Connect phone + TV** on both screens and scan the TV code on your iPhone.
+[Pairing instructions](docs/companion.md) also cover manual setup and recovery.
+While both apps are open, the iPhone coordinates playback. If the phone closes,
+the TV can take over after a recovery interval and **Refresh**. Each screen keeps
+its own navigation and appearance. Standalone and demo modes remain available.
+
+In **Now playing**, choose the artist or album to look it up in the receiver’s
+Deezer menu. **Current playlist** shows the receiver’s queue when the active
+source and firmware provide it. While the phone coordinates, this requires a
+phone build that supports playlist reads. The feature never edits the queue.
+
+See the [integration notes](docs/samsung-frame-handoff.md) and
+[Frame Music provenance](docs/frame-provenance.md). The latest changes still
+need testing together on a physical iPhone, Samsung TV and receiver.
 
 ## Start
 
@@ -94,7 +103,7 @@ npm run bridge
 npm run web --workspace @mosaicast/mobile -- --port 8091
 ```
 
-Open `http://localhost:8091`, choose **Connect by IP**, and enter your Yamaha's
+Open `http://localhost:8091`, choose **Find your Yamaha**, and enter your Yamaha's
 private IPv4 address. The device and laptop must share a reachable local network.
 If the bridge stops, the app shows an actionable error and disables stale controls.
 The bridge listens only on `127.0.0.1:8092`, accepts fixed localhost origins on
@@ -114,10 +123,12 @@ If another remote changes the menu, refresh it before selecting an item.
 See [source browsing](docs/source-browsing.md) for scope and validation limits.
 
 Writes are sent once. If a result is uncertain, explicitly refresh status before
-another command. In direct phone mode, routine foreground refreshes wait 30 seconds after the last
-read or command, stay silent, and never replay commands. Polling pauses in the
-background, hidden browser tabs, and demo rooms. Failed reads back off to one,
-then two minutes. Only a requested Bluetooth search polls every three seconds,
+another command. In direct mode on iOS, notifications from the selected Yamaha
+trigger a fresh read of power, input, volume and playback. All direct clients
+also refresh after five seconds of inactivity. Track progress advances locally
+between reads. Updates pause in the background, hidden browser tabs and demo rooms.
+Failed reads back off to one, then two minutes. Idle headphone list updates
+keep their 30-second interval. Only a requested Bluetooth search polls every three seconds,
 for at most 30 seconds, before returning to the normal interval.
 Shared phone + TV mode retains its coordinator's two-second receiver updates;
 these reads never start a Bluetooth search or replay a command.
@@ -157,7 +168,7 @@ and account; listing an input does not prove its catalog can be browsed.
 ## Find a Yamaha on your phone
 
 On the Connection screen, tap **Search local network**, allow local-network
-access, then select a result and tap **Connect by IP**. Search runs only when
+access, then tap a result to connect. Search runs only when
 requested and reads device information; it does not power on or change devices.
 Cancel, leaving the screen, or moving the app to the background stops it.
 
@@ -170,8 +181,11 @@ discovery. Enter the IP manually when needed. Manual entry accepts commas as
 dots and trims outer whitespace; missing separators are never guessed.
 
 Search is native iOS/Android only. The browser preview still uses manual IP and
-the local bridge. Search results are not a saved device registry or a claim of
-model support; the app reads capabilities when you explicitly connect.
+the local bridge. Search results and successful manual connections are saved
+on this phone by private IP address and model, up to 32 receivers. Use the
+minus button in Connection to forget one without changing playback. If an
+address changes, search again and remove the old entry. Each connection reads
+the receiver's current capabilities.
 
 ## Open source
 

@@ -16,7 +16,7 @@
         }
       },
       "bundleIdentifier": "io.github.desperado.mosaicast",
-      "buildNumber": "22"
+      "buildNumber": "27"
     },
     "android": {
       "permissions": [

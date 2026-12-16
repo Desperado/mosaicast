@@ -7,7 +7,7 @@ import { useApp } from '../state/app';
 import { subscribePairingLink, takePairingLink } from '../state/pairing-link';
 import { QRScanner } from '../components/qr-scanner';
 import { IPAddressInput } from '../components/ip-address-input';
-import { BackHeader, Button, Card, Copy, Screen, ScrollArea, styles } from '../components/ui';
+import { Button, Card, Copy, Screen, ScrollArea, styles } from '../components/ui';
 
 export default function Companion() {
   const { t, colors, ready, deviceState, preferences, connectCompanion, peerStatus, approvePeer, cancelPeer, takePeerControl, refresh } = useApp();
@@ -30,6 +30,7 @@ export default function Companion() {
   const deadline = peerStatus.expires ?? expires;
   const expired = (scanned || !!peerStatus.qr) && !connected && now >= deadline;
   const pairing = !scanning && !qrError && !connectionFailed && !expired && (busy || !!peerStatus.qr || (scanned && !connected));
+  const invalidHost = !!host && !privateIPv4(host);
   const needsAddress = !!pendingInvitation && !busy;
   const feedback = scanning ? 'camera' : qrError || expired ? 'qr-error' : cameraError ? 'camera-error'
     : busy ? 'preparing' : connectionFailed ? `failed-${peerStatus.failure ?? 'connection'}`
@@ -91,7 +92,7 @@ export default function Companion() {
   function cancel() {
     cancelPeer(); setPendingInvitation(undefined); setScanned(false); setScanning(false);
   }
-  return <Screen><BackHeader title={t('companion')}/><ScrollArea resetKey={`${feedback}-${!!peerStatus.saveFailed}`}><View style={styles.stack}>
+  return <Screen title={t('companion')}><ScrollArea resetKey={`${feedback}-${!!peerStatus.saveFailed}`}><View style={styles.stack}>
     {cameraError && <Copy accessibilityRole="alert">{t('cameraUnavailable')}</Copy>}
     {(qrError || expired) && <Copy accessibilityRole="alert">{t('qrInvalid')}</Copy>}
     {connectionFailed && <Card>
@@ -134,7 +135,8 @@ export default function Companion() {
       <Copy>{t(pairing ? 'qrSlow' : 'companionBody')}</Copy>
       {(!pairing || pendingInvitation) && <>
         <Copy>{t('qrReceiver')}</Copy>
-        <IPAddressInput value={host} onChange={setHost} onSubmit={start} busy={busy} invalid={failed}/>
+        <IPAddressInput value={host} onChange={value => { setHost(value); setFailed(false); }} onSubmit={start} busy={busy} invalid={invalidHost} submitLabel={t('hostPhone')}/>
+        {invalidHost && <Copy kind="small" accessibilityRole="alert">{t('invalidIP')}</Copy>}
         <Button label={t(busy ? 'connecting' : 'hostPhone')} disabled={busy || !privateIPv4(host)} onPress={start}/>
       </>}
       {peerStatus.url ? <><Copy>{t('phoneDiscoverable')}</Copy><Copy>{peerStatus.url}</Copy></> : <Copy>{t('phoneAddressUnavailable')}</Copy>}

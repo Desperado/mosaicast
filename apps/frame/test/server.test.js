@@ -63,6 +63,7 @@ test('artwork proxy restricts the host, path, origin and response type and bound
   mode = 'html'; assert.equal((await fetch(imageUrl())).status, 502);
   mode = 'large'; assert.equal((await fetch(imageUrl())).status, 502);
   const page = await fetch(root); assert.match(page.headers.get('content-security-policy'), /connect-src 'self' https:\/\/lrclib.net https:\/\/\*:8093 http:\/\/\*:8095;/);
+  assert.match(page.headers.get('content-security-policy'), /(?:^|;\s*)img-src 'self' data:;/);
 });
 
 test('capability response exposes supported connectivity only and input switching preserves proxy validation', async t => {
@@ -110,7 +111,7 @@ test('theme assets load locally without exposing other files or contacting the Y
   const css = await fetch(`${root}/themes.css`);
   assert.equal(css.status, 200); assert.match(css.headers.get('content-type'), /^text\/css/);
   assert.match(await css.text(), /data-theme=listening-room-noir/);
-  for (const asset of ['yamaha.svg', 'artist-orbits.svg']) {
+  for (const asset of ['receiver.svg', 'artist-orbits.svg']) {
     const image = await fetch(`${root}/assets/${asset}`);
     assert.equal(image.status, 200); assert.match(image.headers.get('content-type'), /^image\/svg\+xml/);
     assert.match(await image.text(), /<svg[\s>]/);
@@ -125,4 +126,17 @@ test('theme assets load locally without exposing other files or contacting the Y
     assert.equal((await fetch(root + path)).status, 404);
   }
   assert.equal(calls, 0);
+});
+
+test('queue proxy forwards display metadata and strips unrelated identifiers', () => {
+  assert.deepEqual(publicResponse('netusb/getPlayQueue', {response_code: 0, max_line: 1, playing_index: 0, track_info: [
+    {track: 'Song', artist: 'Artist', album: 'Album', service_id: 'omit', url: 'omit'}
+  ], unknown: 'omit'}), {response_code: 0, index: 0, max_line: 1, playing_index: 0, track_info: [{track: 'Song', artist: 'Artist', album: 'Album'}]});
+});
+
+test('queue proxy selects the requested page before discarding extra metadata', () => {
+  const track_info = Array.from({length: 10}, (_, i) => ({track: String(i), unrelated: 'omit'}));
+  const page = publicResponse('netusb/getPlayQueue', {response_code: 0, max_line: 10, index: 0, track_info}, undefined, 8);
+  assert.equal(page.index, 8);
+  assert.deepEqual(page.track_info.map(item => item.track), ['8', '9']);
 });

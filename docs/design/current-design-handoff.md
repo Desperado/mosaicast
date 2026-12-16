@@ -48,8 +48,8 @@ tokens, exact EN/UK keys, native component/interaction mapping, accessibility no
 asset licenses, feature-status matrix and native acceptance checklist.
 
 Current stack is Expo SDK 58 / React Native 0.88.2 / React 19.3.0, minimum iOS
-16.4. Existing UI uses React Native primitives and Expo Router. Any `@expo/ui`
-migration is a proposal requiring a dependency and native verification. Record
+16.4. The app uses React Native primitives, Expo Router and `@expo/ui` pickers
+in Settings. Verify further native component changes on both platforms. Record
 exact OS/SDK documentation consulted. Use available size, safe areas, native
 accessibility and platform conventions rather than model-specific offsets.
 
