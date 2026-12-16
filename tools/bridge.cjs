@@ -44,6 +44,7 @@ function createBridge(createClient = host => new MusicCastClient(host)) {
       try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { reply(400, { error: 'Invalid JSON' }); return; }
       if (!data || typeof data.host !== 'string' || !privateIPv4(data.host) || (request.url === '/command' && !validCommand(data.command))
+        || (request.url === '/read' && data.scope !== undefined && data.scope !== 'playback')
         || (request.url === '/browse' && (!['deezer', 'server', 'usb', 'net_radio'].includes(data.input) || !validBrowseIndex(data.index)))
         || (request.url === '/browse-action' && !validBrowseAction(data.action))) {
         reply(400, { error: 'Invalid address or command' }); return;
@@ -53,7 +54,7 @@ function createBridge(createClient = host => new MusicCastClient(host)) {
         clients.set(data.host, createClient(data.host));
       }
       const client = clients.get(data.host);
-      const result = request.url === '/read' ? await client.read() : request.url === '/command' ? await client.execute(data.command)
+      const result = request.url === '/read' ? await client.read(data.scope) : request.url === '/command' ? await client.execute(data.command)
         : request.url === '/browse' ? await client.browse(data.input, data.index) : await client.browseAction(data.action);
       reply(200, result);
     } catch (error) { reply(503, { error: 'Device request failed. Refresh before another command.', ...(error instanceof BrowseError ? { code: error.code } : {}) }); }

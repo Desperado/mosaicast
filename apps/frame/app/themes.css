@@ -241,7 +241,8 @@
 @media(min-width:1400px){
   [data-designed=true] main[data-view=track]{display:grid;grid-template-columns:minmax(0,1fr);align-content:start}
   [data-designed=true] #track-panel{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);column-gap:2rem;align-items:start}
-  [data-designed=true] .track-overview{grid-row:1 / span 5;display:flex;flex-direction:column;align-items:flex-start;margin:0;gap:1rem}
+  [data-designed=true] .track-overview{grid-row:1 / span 6;display:flex;flex-direction:column;align-items:flex-start;margin:0;gap:1rem}
+  [data-designed=true] #track-panel>:not(.track-overview){grid-column:2}
   [data-designed=true] .track-overview .detail-art{width:15rem;height:15rem}
   [data-designed=true] .track-facts h2{font-size:1.55rem;margin-bottom:.5rem}
   [data-designed=true] .track-facts dl{font-size:.9rem}
@@ -326,42 +327,85 @@
 #main-content[data-artist-tone]:not([data-artist-tone=""]) .card-icon:before,#main-content[data-artist-tone]:not([data-artist-tone=""]) .card-arrow{color:var(--green)}
 #main-content[data-artist-tone]:not([data-artist-tone=""]) .lyrics{background:var(--surface);color:var(--ink);border-color:var(--line)}
 
-/* Glass uses static translucent layers: readable on the TV without blur support. */
-html[data-surface=glass] #main-content{
-  --paper:#10151c;--ink:#eef1f6;--muted:#c0c9d5;--green:#d6e1f0;--arrow:#d6e1f0;--focus:#e3cfad;--line:#657080;--error:#ffc0ac;
+/* Clear and Glass use static translucent layers: readable on the TV without blur support. */
+html:not([data-surface=solid]) #main-content{
+  --paper:#10151c;--surface:#1b202c;--ink:#eef1f6;--muted:#c0c9d5;--green:#d6e1f0;--arrow:#d6e1f0;--focus:#e3cfad;--line:#657080;--error:#ffc0ac;
   background-color:var(--paper);color:var(--ink)
 }
-html[data-surface=glass] #main-content .artist-atmosphere{height:100%;min-height:43rem}
-html[data-surface=glass] #main-content #artist-cover{width:88%;opacity:.48}
-html[data-surface=glass] #main-content .artist-orbits{opacity:.4}
-html[data-surface=glass] #main-content .artist-atmosphere:after{background:linear-gradient(90deg,#10151ce6,transparent 85%),linear-gradient(0deg,#10151c,transparent 80%)}
-html:root[data-surface=glass] #main-content .menu-card,
-html[data-surface=glass] #main-content .source-card,
-html:root[data-surface=glass] #main-content .lyrics,
-html[data-surface=glass] #main-content .track-facts{
+html:not([data-surface=solid]) #main-content .artist-atmosphere{height:100%;min-height:43rem}
+html:not([data-surface=solid]) #main-content #artist-cover{width:88%;opacity:.48}
+html:not([data-surface=solid]) #main-content .artist-orbits{opacity:.4}
+html:not([data-surface=solid]) #main-content .artist-atmosphere:after{background:linear-gradient(90deg,#10151ce6,transparent 85%),linear-gradient(0deg,#10151c,transparent 80%)}
+html:root:not([data-surface=solid]) #main-content .menu-card,
+html:not([data-surface=solid]) #main-content .source-card,
+html:root:not([data-surface=solid]) #main-content .lyrics,
+html:not([data-surface=solid]) #main-content .track-facts{
   background:linear-gradient(145deg,#ffffff12,#ffffff03 48%),#101923a6;
   border:1px solid #c7d8ed38;box-shadow:inset 0 1px 0 #ffffff14,0 .25rem 1rem #0003;color:var(--ink)
 }
-html:root[data-surface=glass] #main-content .menu-card:focus,
-html[data-surface=glass] #main-content .source-card:focus-within{
+html:root:not([data-surface=solid]) #main-content .menu-card:focus,
+html:not([data-surface=solid]) #main-content .source-card:focus-within{
   background:linear-gradient(145deg,#ffffff24,#ffffff08 65%),#253446d9;
   border-color:#e3cfad;outline-color:var(--focus);box-shadow:0 0 0 .18rem #10151c,inset 0 1px 0 #ffffff30
 }
-html[data-surface=glass] #main-content .card-copy strong{color:#f1f4f8;text-shadow:0 1px 3px #000b;-webkit-line-clamp:3}
-html:root[data-surface=glass] #main-content .card-arrow{color:#d6e1f0}
-html:root[data-surface=glass] #main-content .card-icon{background:#b4c9e51a;color:#d6e1f0;border-color:#b4c9e533}
-html:root[data-surface=glass] #main-content .card-icon:before{color:#d6e1f0}
-html[data-surface=glass] #main-content .quiet{background:#10192399;color:#e1e9f4;border-color:#c7d8ed40}
-html[data-surface=glass] #main-content .track-facts{padding:1rem;border-radius:var(--radius);width:100%}
+html:not([data-surface=solid]) #main-content .card-copy strong{color:#f1f4f8;text-shadow:0 1px 3px #000b;-webkit-line-clamp:3}
+html:root:not([data-surface=solid]) #main-content .card-arrow{color:#d6e1f0}
+html:root:not([data-surface=solid]) #main-content .card-icon{background:#b4c9e51a;color:#d6e1f0;border-color:#b4c9e533}
+html:root:not([data-surface=solid]) #main-content .card-icon:before{color:#d6e1f0}
+html:not([data-surface=solid]) #main-content .quiet{background:#10192399;color:#e1e9f4;border-color:#c7d8ed40}
+html:not([data-surface=solid]) #main-content .track-facts{padding:1rem;border-radius:var(--radius);width:100%}
 @media(min-width:1400px){
-  html[data-surface=glass][data-designed=true] .track-overview{flex-direction:row}
-  html[data-surface=glass][data-designed=true] .track-overview .detail-art{width:9rem;height:9rem}
+  html:not([data-surface=solid])[data-designed=true] .track-overview{flex-direction:row}
+  html:not([data-surface=solid])[data-designed=true] .track-overview .detail-art{width:9rem;height:9rem}
 }
-html[data-surface=glass] #main-content h1,
-html[data-surface=glass] #main-content .menu-preview h2{text-shadow:0 2px 12px #000c}
+html:not([data-surface=solid]) #main-content h1,
+html:not([data-surface=solid]) #main-content .menu-preview h2{text-shadow:0 2px 12px #000c}
+/* Clear reduces panel coverage while retaining local contrast and remote focus. */
+html[data-surface=clear] #main-content #artist-cover{width:100%;opacity:.72}
+html[data-surface=clear] #main-content .artist-orbits{opacity:.64}
+html[data-surface=clear] #main-content .artist-atmosphere:after{background:linear-gradient(90deg,#10151c80,transparent 90%),linear-gradient(0deg,#10151ca6,transparent 65%)}
+html:root[data-surface=clear] #main-content .menu-card,
+html[data-surface=clear] #main-content .source-card,
+html:root[data-surface=clear] #main-content .lyrics,
+html[data-surface=clear] #main-content .track-facts{
+  background:linear-gradient(90deg,#101923a6,#10192373);border-color:transparent;box-shadow:none;text-shadow:0 1px 3px #000,0 2px 8px #000
+}
+html:root[data-surface=clear] #main-content .menu-card:focus,
+html[data-surface=clear] #main-content .source-card:focus-within{
+  background:#182535ad;border-color:#e3cfad;outline-color:var(--focus);box-shadow:0 0 0 .18rem #10151c
+}
+html:root[data-surface=clear] #main-content .card-icon{background:#10192340;border-color:transparent;box-shadow:none}
+html[data-surface=clear] #main-content .quiet{background:#10192373}
 .surface-options,.help-topics{display:flex;flex-wrap:wrap;gap:.6rem;margin:1rem 0}
 .surface-options button[aria-pressed=true],.help-topics button[aria-pressed=true]{background:var(--green);color:var(--on-accent);border-color:var(--green)}
 .help-sections h3{font-size:1.1rem;margin:.8rem 0}
 .help-sections p{color:var(--muted)}
 .overlay .dialog{max-height:90vh;overflow:auto}
 .overlay.help-overlay .dialog{width:42rem}
+
+/* The scroll viewport ends above the player so the last song and its focus ring
+   can never sit underneath it. Reserve the floating player's bottom gap too. */
+:root{--player-space:6.9rem}
+:root[data-designed=true]{--player-space:6.3rem}
+:root[data-style=warm-gallery]{--player-space:8.3rem}
+body{padding-bottom:var(--player-space)}
+body main,[data-designed=true] main{min-height:0;padding-bottom:1.4rem;scroll-padding:1rem}
+.player .track{flex:1;min-width:5rem}
+.player .room-clock{margin:0 1rem;gap:.8rem}
+.player .transport{flex:none}
+@media(max-width:1200px){
+  .player .room-clock{margin:0;gap:.6rem}
+  .player .room-time{font-size:2rem}
+  .player .room-calendar{font-size:.75rem;padding-left:.6rem}
+}
+@media(max-width:700px){
+  :root,:root[data-designed=true],:root[data-style=warm-gallery]{--player-space:10rem}
+  body main,[data-designed=true] main{height:calc(100vh - var(--player-space))}
+  [data-navigation=top] main{height:calc(100vh - var(--player-space) - 3.5rem)}
+  body .player,[data-designed=true] .player{height:var(--player-space);align-content:center}
+  .player .room-clock{order:3;flex:1;gap:.5rem}
+  .player .room-time{font-size:1.65rem}
+  .player .room-calendar{font-size:.65rem;padding-left:.5rem}
+  .player .sound,[data-designed=true] .player .sound{width:auto;display:block}
+  .player .sound>span{margin-bottom:.3rem}
+}

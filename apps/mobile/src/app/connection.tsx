@@ -5,22 +5,23 @@ import { discoverMusicCast, privateIPv4, type DiscoveredDevice } from '@mosaicas
 import { useApp } from '../state/app';
 import { normalizeAddress } from '../state/address';
 import { localSearchAddress } from '../state/discovery';
-import { BackHeader, Button, Copy, InfoDialog, Screen, ScrollArea, styles } from '../components/ui';
+import { ActionRow, Button, Card, Copy, IconButton, InfoDialog, LoadingScreen, Screen, ScrollArea, styles } from '../components/ui';
 import { IPAddressInput } from '../components/ip-address-input';
 
 export default function Connection() {
   const app = useApp();
-  if (!app.ready) return <Screen><Copy>{app.t('loading')}</Copy></Screen>;
+  if (!app.ready) return <LoadingScreen/>;
   return <ConnectionForm {...app}/>;
 }
 
-function ConnectionForm({ t, preferences, connect, deviceState, startDemo }: Pick<ReturnType<typeof useApp>, 't' | 'preferences' | 'connect' | 'deviceState' | 'startDemo'>) {
+function ConnectionForm({ t, preferences, connect, deviceState, startDemo, saveReceivers, forgetReceiver }: Pick<ReturnType<typeof useApp>, 't' | 'preferences' | 'connect' | 'deviceState' | 'startDemo' | 'saveReceivers' | 'forgetReceiver'>) {
   const [address, setAddress] = useState(preferences.address);
   const [invalid, setInvalid] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [failed, setFailed] = useState(false);
   const [searchState, setSearchState] = useState<'idle' | 'searching' | 'done' | 'cancelled' | 'error'>('idle');
   const [devices, setDevices] = useState<DiscoveredDevice[]>([]);
+  const [removing, setRemoving] = useState<DiscoveredDevice>();
   const [infoOpen, setInfoOpen] = useState(false);
   const search = useRef<AbortController | null>(null);
   const submitting = useRef(false);
@@ -43,13 +44,17 @@ function ConnectionForm({ t, preferences, connect, deviceState, startDemo }: Pic
     Keyboard.dismiss();
     const controller = new AbortController();
     search.current = controller;
-    setSearchState('searching'); setDevices([]); setFailed(false);
+    setSearchState('searching'); setInvalid(false); setDevices([]); setFailed(false);
     try {
       const local = await localSearchAddress();
       if (controller.signal.aborted) return;
       await discoverMusicCast(local, {
         signal: controller.signal,
-        onDevice: device => { if (!controller.signal.aborted) setDevices(previous => [...previous, device]); },
+        onDevice: device => {
+          if (controller.signal.aborted) return;
+          setDevices(previous => [...previous, device]);
+          saveReceivers([device]);
+        },
       });
       if (!controller.signal.aborted) setSearchState('done');
     } catch {
@@ -59,12 +64,12 @@ function ConnectionForm({ t, preferences, connect, deviceState, startDemo }: Pic
     }
   }
 
-  async function submit() {
+  async function submit(value = address) {
     if (busy || submitting.current) return;
-    const host = normalizeAddress(address);
+    const host = normalizeAddress(value);
     setAddress(host);
     if (!privateIPv4(host)) { setInvalid(true); return; }
-    cancelSearch(); Keyboard.dismiss();
+    cancelSearch(); setInvalid(false); Keyboard.dismiss();
     submitting.current = true;
     setConnecting(true); setFailed(false);
     try {
@@ -76,30 +81,64 @@ function ConnectionForm({ t, preferences, connect, deviceState, startDemo }: Pic
       setConnecting(false);
     }
   }
-  return <Screen header={<BackHeader title={t('connection')}/>} footer={<View style={styles.smallStack}>
-    <View style={[styles.row, { gap: 8 }]}>
-      <View style={{ flex: 1 }}><Button label={t('tryDemo')} disabled={busy} onPress={() => { cancelSearch(); startDemo(); router.replace('/(tabs)/listen'); }}/></View>
-      <View style={{ flex: 1 }}><Button label={t('connectionHelp')} onPress={() => { Keyboard.dismiss(); setInfoOpen(true); }}/></View>
-    </View>
-  </View>}>
-    <Button label={t('companion')} primary disabled={busy} onPress={() => { cancelSearch(); router.push('/companion'); }}/>
-    <View style={styles.smallStack}>
-      <Copy>{t('ipAddress')}</Copy>
-      <IPAddressInput value={address} busy={busy} invalid={invalid} onSubmit={() => void submit()}
-        onChange={value => { cancelSearch(); setAddress(value); setInvalid(false); setFailed(false); }}/>
-      {invalid && <Copy kind="small" accessibilityRole="alert">{t('invalidIP')}</Copy>}
-      {failed && <Copy accessibilityRole="alert">{t(deviceState.error ?? 'connectError')}</Copy>}
-      <Button label={t(busy ? 'connecting' : 'connectByIP')} disabled={busy || !address.trim()} onPress={() => void submit()}/>
-    </View>
-    {Platform.OS !== 'web' && <>
-      <Button label={t(searchState === 'searching' ? 'cancelSearch' : 'findDevices')} disabled={busy}
-        onPress={() => searchState === 'searching' ? cancelSearch() : void startSearch()}/>
-      {searchState === 'searching' && <Copy kind="small">{t('searchingDevices')}</Copy>}
-      {searchState === 'error' && <Copy accessibilityRole="alert">{t('discoveryError')}</Copy>}
-      {searchState === 'done' && devices.length === 0 && <Copy accessibilityRole="alert">{t('noDevicesFound')}</Copy>}
-      <ScrollArea>{devices.map(device => <Button key={device.host} label={`${device.model} · ${device.host}`} disabled={busy} selected={address === device.host}
-        onPress={() => { cancelSearch(); setAddress(device.host); setInvalid(false); setFailed(false); }}/>)}</ScrollArea>
-    </>}
+  const searching = searchState === 'searching';
+  const saved = preferences.receivers.filter(d => !devices.some(found => found.host === d.host));
+  function receiverRow(device: DiscoveredDevice) {
+    const selected = deviceState.host === device.host && deviceState.phase === 'connected' && preferences.connection !== 'companion';
+    return <View key={device.host}>
+      <View style={styles.row}>
+        <View style={{ flex: 1 }}>
+          <ActionRow icon={selected ? 'check' : 'rooms'} label={device.model} detail={device.host}
+            accessibilityLabel={`${device.model} · ${device.host}`} disabled={busy} onPress={() => void submit(device.host)}/>
+        </View>
+        <IconButton name="minus" size={44} label={`${t('forgetReceiver')} · ${device.host}`} disabled={busy}
+          onPress={() => { cancelSearch(); setRemoving(device); }}/>
+      </View>
+      {failed && address === device.host && <Copy accessibilityRole="alert">{t(deviceState.error ?? 'connectError')}</Copy>}
+    </View>;
+  }
+  return <Screen title={t('connection')}>
+    <ScrollArea>
+      {Platform.OS !== 'web' ? <Card>
+        <Copy kind="heading">{t('discoveryTitle')}</Copy>
+        <Copy kind="small">{t('discoveryHint')}</Copy>
+        <Button label={t(searching ? 'cancelSearch' : 'findDevices')} icon="search" primary={!searching} working={searching} disabled={busy}
+          onPress={() => searching ? cancelSearch() : void startSearch()}/>
+        {searching && <Copy kind="small">{t('searchingDevices')}</Copy>}
+        {searchState === 'cancelled' && !connecting && <Copy kind="small">{t('searchCancelled')}</Copy>}
+        {searchState === 'error' && <Copy accessibilityRole="alert">{t('discoveryError')}</Copy>}
+        {searchState === 'done' && devices.length === 0 && <Copy accessibilityRole="alert">{t('noDevicesFound')}</Copy>}
+        {devices.map(receiverRow)}
+      </Card> : <Copy kind="small">{t('discoveryNativeOnly')}</Copy>}
+      {saved.length > 0 && <Card>
+        <Copy kind="heading">{t('savedReceivers')}</Copy>
+        {saved.map(receiverRow)}
+      </Card>}
+      <Card>
+        <Copy>{t('ipAddress')}</Copy>
+        <IPAddressInput value={address} busy={busy} invalid={invalid} onSubmit={() => void submit()}
+          onChange={value => { cancelSearch(); setAddress(value); setInvalid(false); setFailed(false); }}/>
+        {invalid && <Copy kind="small" accessibilityRole="alert">{t('invalidIP')}</Copy>}
+        {failed && <Copy accessibilityRole="alert">{t(deviceState.error ?? 'connectError')}</Copy>}
+        <Button primary={Platform.OS === 'web' || !!address.trim()} working={connecting} label={t(busy ? 'connecting' : 'connectByIP')} disabled={busy || !address.trim()} onPress={() => void submit()}/>
+      </Card>
+      <ActionRow label={t('companion')} disabled={busy} onPress={() => { cancelSearch(); router.push('/companion'); }}/>
+      <ActionRow label={t('connectionHelp')} onPress={() => { Keyboard.dismiss(); setInfoOpen(true); }}/>
+      <ActionRow label={t('tryDemo')} disabled={busy} onPress={() => { cancelSearch(); startDemo(); router.replace('/(tabs)/listen'); }}/>
+    </ScrollArea>
+    <InfoDialog visible={!!removing} title={t('forgetReceiver')} onClose={() => setRemoving(undefined)}>
+      {removing && <>
+        <Copy>{removing.model} · {removing.host}</Copy>
+        <Copy kind="small">{t('forgetReceiverBody')}</Copy>
+        <Button label={t('forgetReceiver')} disabled={busy} onPress={() => {
+          forgetReceiver(removing.host);
+          setDevices(list => list.filter(device => device.host !== removing.host));
+          if (address === removing.host) setAddress('');
+          setFailed(false);
+          setRemoving(undefined);
+        }}/>
+      </>}
+    </InfoDialog>
     <InfoDialog visible={infoOpen} title={t('connectionHelp')} onClose={() => setInfoOpen(false)}>
       <Copy>{t('connectionBody')}</Copy><Copy kind="small">{t('ipHint')}</Copy>
       <Copy kind="heading">{t('localTitle')}</Copy><Copy>{t('localBody')}</Copy><Copy>{t('networkHint')}</Copy>

@@ -1,11 +1,11 @@
 import { Redirect, Tabs } from 'expo-router';
 import { useApp } from '../../state/app';
 import { Icon } from '../../components/icon';
-import { Copy, Screen } from '../../components/ui';
+import { LoadingScreen } from '../../components/ui';
 
 export default function ListeningTabs() {
   const { colors, t, ready, preferences } = useApp();
-  if (!ready) return <Screen><Copy>{t('loading')}</Copy></Screen>;
+  if (!ready) return <LoadingScreen/>;
   if (!preferences.demoStarted) return <Redirect href="/"/>;
   return <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.accent, tabBarInactiveTintColor: colors.muted,
     sceneStyle: { backgroundColor: colors.background }, tabBarStyle: { backgroundColor: colors.background, borderTopColor: colors.border, minHeight: 68, paddingTop: 8 },

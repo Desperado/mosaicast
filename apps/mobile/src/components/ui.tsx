@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle, type TextProps } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle, type TextProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { spacing } from '@mosaicast/design';
-import { router } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useApp } from '../state/app';
 import { Icon, type IconName } from './icon';
 
@@ -28,8 +28,7 @@ export function Button({ label, accessibilityLabel, onPress, primary = false, di
   return <Pressable aria-busy={working} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ disabled: disabled || pending, busy: working, selected }} disabled={disabled || pending} onPress={onPress}
     style={({ pressed }) => ({ minHeight: 48, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 13, borderWidth: primary ? 0 : 1, borderColor: selected ? colors.accent : colors.border,
       backgroundColor: primary ? colors.primary : selected ? colors.tint : colors.surface, opacity: disabled ? 0.4 : pressed ? 0.7 : 1, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 10 })}>
-    {working && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderWidth: 2, borderRadius: 13, borderColor: colors.accent }]}/>}
-    {icon && <Icon name={icon} color={foreground}/>}<Text style={{ color: foreground, fontSize: 15, lineHeight: 21, fontWeight: '600', flexShrink: 1, textAlign: 'center' }}>{label}</Text>
+    {working ? <ActivityIndicator color={foreground}/> : icon && <Icon name={icon} color={foreground}/>}<Text style={{ color: foreground, fontSize: 15, lineHeight: 21, fontWeight: '600', flexShrink: 1, textAlign: 'center' }}>{label}</Text>
   </Pressable>;
 }
 
@@ -38,8 +37,8 @@ export function IconButton({ name, label, onPress, disabled, pending, working = 
   return <Pressable aria-busy={working} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled || !!pending, busy: working }} disabled={disabled || pending} onPress={onPress}
     style={({ pressed }) => ({ minWidth: size, minHeight: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
       borderWidth: primary ? 0 : 1, borderColor: colors.border, backgroundColor: primary ? colors.primary : colors.surface, opacity: disabled ? 0.35 : pressed ? 0.7 : 1 })}>
-    {working && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderWidth: 2, borderRadius: size / 2, borderColor: colors.accent }]}/>}
-    <Icon name={name} color={primary ? colors.accentText : colors.text} size={primary ? 28 : 22}/>
+    {working ? <ActivityIndicator color={primary ? colors.accentText : colors.accent}/> :
+      <Icon name={name} color={primary ? colors.accentText : colors.text} size={primary ? 28 : 22}/>}
   </Pressable>;
 }
 
@@ -51,17 +50,43 @@ export function DemoBadge() {
   const { colors, t } = useApp();
   return <View style={{ backgroundColor: colors.tint, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4 }}><Copy kind="small" color={colors.accent}>{t('demo')}</Copy></View>;
 }
-export function BackHeader({ title }: { title: string }) {
-  const { t, real } = useApp();
-  return <View style={styles.spread}><IconButton name="back" label={t('back')} onPress={() => router.canGoBack() ? router.back() : router.replace('/')}/><Copy kind="small" style={{ flex: 1, textAlign: 'center' }}>{title}</Copy>{!real && <DemoBadge/>}</View>;
+export function ActionRow({ label, detail, accessibilityLabel, onPress, disabled, pending, icon, forward = true }: {
+  label: string; detail?: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean; pending?: boolean; icon?: IconName; forward?: boolean;
+}) {
+  const { colors } = useApp();
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityHint={detail}
+    accessibilityState={{ disabled: !!disabled || !!pending }} disabled={disabled || pending} onPress={onPress}
+    style={({ pressed }) => [styles.row, { minHeight: 52, padding: spacing.small, borderRadius: 12, backgroundColor: pressed ? colors.tint : colors.surface, opacity: disabled ? 0.5 : 1 }]}>
+    {icon && <Icon name={icon} color={colors.accent}/>}
+    <View style={{ flex: 1 }}><Copy>{label}</Copy>{detail && <Copy kind="small">{detail}</Copy>}</View>
+    {forward && <Icon name="forward" size={18} color={colors.muted}/>}
+  </Pressable>;
 }
-export function Screen({ children, tab = false, header, footer }: { children: ReactNode; tab?: boolean; header?: ReactNode; footer?: ReactNode }) {
+
+function BackHeader({ title }: { title: string }) {
+  const { t, real, preferences } = useApp();
+  return <View style={styles.spread}><IconButton name="back" label={t('back')} onPress={() => router.canGoBack() ? router.back() : router.replace('/')}/><Copy kind="heading" accessibilityRole="header" style={{ flex: 1 }}>{title}</Copy>{!real && preferences.demoStarted && <DemoBadge/>}</View>;
+}
+export function LoadingScreen() {
+  const { colors, t } = useApp();
+  return <Screen>
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.small }}>
+      <ActivityIndicator color={colors.accent}/>
+      <Copy>{t('loading')}</Copy>
+    </View>
+  </Screen>;
+}
+
+export function Screen({ children, title, tab = false, header, footer }: { children: ReactNode; title?: string; tab?: boolean; header?: ReactNode; footer?: ReactNode }) {
   const { colors, storageError, savePreferences, retryLoadPreferences, resetPreferences, t } = useApp();
   const { width, height, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  return <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: colors.background }}>
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, minHeight: 0 }}>
+  const nativeHeader = title && Platform.OS !== 'web' && router.canGoBack();
+  return <SafeAreaView edges={nativeHeader ? ['left', 'right'] : ['top', 'left', 'right']} style={{ flex: 1, backgroundColor: colors.background }}>
+    {nativeHeader && <Stack.Screen options={{ headerShown: true, title, headerBackButtonDisplayMode: 'minimal',
+      headerTintColor: colors.accent, headerTitleStyle: { color: colors.text }, headerStyle: { backgroundColor: colors.background }, headerShadowVisible: false }}/> }
     <View testID="screen-frame" style={{ flex: 1, minHeight: 0, padding: height < 740 ? spacing.small : spacing.medium, paddingBottom: (height < 740 ? spacing.small : spacing.medium) + (tab ? 0 : insets.bottom), gap: spacing.small, maxWidth: width > height ? 960 : 600, width: '100%', alignSelf: 'center' }}>
+      {title && !nativeHeader && <BackHeader title={title}/>}
       {header}
       {storageError && <Card>
         <Text accessibilityRole="alert" style={{ color: colors.text, fontSize: 14, lineHeight: 21 }}>{t(storageError)}</Text>
@@ -69,11 +94,10 @@ export function Screen({ children, tab = false, header, footer }: { children: Re
           ? <><Button label={t('retryLoad')} onPress={() => void retryLoadPreferences()}/><Button label={t('resetPreferences')} onPress={() => void resetPreferences()}/></>
           : <Button label={t('retrySave')} onPress={() => void savePreferences({})}/>}
       </Card>}
-      {fontScale > 1.35 ? <ScrollView contentContainerStyle={{ flexGrow: 1, gap: spacing.small }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+      {fontScale > 1.35 && !title ? <ScrollView contentContainerStyle={{ flexGrow: 1, gap: spacing.small }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
         : <View testID="screen-content" style={{ flex: 1, minHeight: 0, gap: spacing.small }}>{children}</View>}
       {footer}
     </View>
-    </KeyboardAvoidingView>
   </SafeAreaView>;
 }
 
@@ -81,7 +105,7 @@ export function Screen({ children, tab = false, header, footer }: { children: Re
 export function ScrollArea({ children, resetKey }: { children: ReactNode; resetKey?: string | number }) {
   const ref = useRef<ScrollView>(null);
   useEffect(() => { ref.current?.scrollTo({ y: 0, animated: false }); }, [resetKey]);
-  return <ScrollView ref={ref} testID="collection-scroll" style={{ flex: 1, minHeight: 0 }} bounces={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+  return <ScrollView ref={ref} testID="collection-scroll" style={{ flex: 1, minHeight: 0 }} keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
     contentContainerStyle={{ gap: spacing.small, paddingBottom: spacing.small }}>{children}</ScrollView>;
 }
 

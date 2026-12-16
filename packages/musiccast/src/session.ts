@@ -23,9 +23,13 @@ export class DeviceSession {
   state: DeviceState = { phase: 'disconnected', busy: false, needsRefresh: false };
   private controller?: Controller;
   private generation = 0;
+  private foreground = true;
+  private changed = false;
+  private stopListening?: () => void;
   private stopWatching?: () => void;
   private reading?: Promise<void>;
   private nextPoll = 0;
+  private nextFullRead = 0;
   private pollFailures = 0;
   private scanUntil = 0;
   constructor(private readonly create: (host: string) => Controller, private readonly notify: (state: DeviceState) => void = () => {}, private readonly now = Date.now) {}
@@ -34,17 +38,49 @@ export class DeviceSession {
   private schedulePoll(failed = false) {
     this.pollFailures = failed ? this.pollFailures + 1 : 0;
     const scanning = this.state.snapshot?.bluetooth?.updating && this.now() < this.scanUntil;
-    this.nextPoll = this.now() + (failed ? Math.min(120000, 30000 * 2 ** this.pollFailures) : scanning ? 3000 : 30000);
+    this.nextPoll = this.now() + (failed ? Math.min(120000, 30000 * 2 ** this.pollFailures) : scanning ? 3000 : 5000);
   }
 
-  // The app may check often; only an eligible idle session actually reads Yamaha.
+  private listen(controller: Controller) {
+    if (!this.foreground || !controller.listen) return;
+    const generation = this.generation;
+    try {
+      this.stopListening = controller.listen(() => {
+        if (generation === this.generation && this.foreground) this.changed = true;
+      });
+    } catch { /* Event registration is optional. Polling still works. */ }
+  }
+
+  private stopEvents() {
+    this.stopListening?.();
+    this.stopListening = undefined;
+    this.changed = false;
+  }
+
+  setForeground(foreground: boolean) {
+    if (foreground === this.foreground) return;
+    this.foreground = foreground;
+    if (!foreground) this.stopEvents();
+    else if (this.controller) {
+      this.listen(this.controller);
+      this.nextFullRead = 0;
+      this.changed = true;
+    }
+  }
+
+  // The one-second app tick coalesces bursts. Keep a pending change while
+  // a command or read is in flight, but never override uncertainty or backoff.
   async poll() {
-    if (this.now() >= this.nextPoll) await this.refresh(false);
+    if (!this.foreground || this.reading || this.state.busy || this.state.needsRefresh) return;
+    if (this.now() < this.nextPoll && (!this.changed || this.pollFailures)) return;
+    this.changed = false;
+    await this.refresh(false);
   }
 
   async connect(host: string): Promise<boolean> {
     if (this.state.busy) return false;
     const generation = ++this.generation;
+    this.stopEvents();
     this.stopWatching?.();
     this.controller?.close?.();
     this.reading = undefined;
@@ -55,10 +91,13 @@ export class DeviceSession {
     let created: Controller | undefined;
     try {
       const controller = this.create(host); created = controller;
+      this.listen(controller);
       const snapshot = await controller.read();
       if (generation !== this.generation) { controller.close?.(); return false; }
       this.controller = controller;
+      if (!this.stopListening) this.listen(controller);
       this.update({ snapshot, phase: 'connected', busy: false });
+      this.nextFullRead = this.now() + 30000;
       this.schedulePoll();
       this.stopWatching = controller.watch?.(observed => {
         if (generation !== this.generation) return;
@@ -70,6 +109,7 @@ export class DeviceSession {
       });
       return true;
     } catch (error) {
+      if (generation === this.generation) this.stopEvents();
       created?.close?.();
       if (generation === this.generation) this.update({ phase: 'disconnected', busy: false, error: error instanceof Error && error.name === 'BridgeUnavailableError' ? 'bridgeError' : 'connectError' });
       return false;
@@ -79,6 +119,7 @@ export class DeviceSession {
   setActive(active: boolean) { this.controller?.setActive?.(active); }
 
   disconnect() {
+    this.stopEvents();
     this.stopWatching?.(); this.stopWatching = undefined;
     this.controller?.close?.();
     ++this.generation;
@@ -101,7 +142,9 @@ export class DeviceSession {
         // Never overlap device work: an explicit Refresh waits for an in-flight silent read.
         await previous;
         if (generation !== this.generation) return;
-        const snapshot = await (explicit && controller.reconcile ? controller.reconcile() : controller.read());
+        const full = explicit || this.now() >= this.nextFullRead || this.state.snapshot?.bluetooth?.updating;
+        const snapshot = await (explicit && controller.reconcile ? controller.reconcile() : full ? controller.read() : controller.read('playback'));
+        if (generation === this.generation && full) this.nextFullRead = this.now() + 30000;
         if (generation === this.generation) this.update({ snapshot, phase: 'connected', needsRefresh: !explicit && this.state.needsRefresh, error: !explicit && this.state.needsRefresh ? this.state.error : undefined,
           ...(this.state.needsRefresh ? { browse: undefined, browseError: undefined, browseAccepted: false } : {}) });
       } catch (error) {
