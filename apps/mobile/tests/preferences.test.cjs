@@ -96,3 +96,9 @@ test('saved receivers survive restart, deduplicate by IP and do not opt demo use
   assert.equal(many.length, 32);
   assert.equal(many[0].model.length, 80);
 });
+
+test('player widget starts enabled on new and upgraded installs and remembers opt-out', () => {
+  assert.equal(parsePreferences(null).playerWidget, true);
+  assert.equal(parsePreferences('{"version":1}').playerWidget, true);
+  assert.equal(parsePreferences('{"version":1,"playerWidget":false}').playerWidget, false);
+});

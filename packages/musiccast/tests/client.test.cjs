@@ -26,7 +26,7 @@ function device(options = {}) {
     }
     else if (route === 'netusb/getPlayInfo') {
       if (options.trackFails) throw new TypeError('Simulated unreachable');
-      result = { input: status.input, track: 'Example song', artist: 'Example artist', playback };
+      result = { input: status.input, track: 'Example song', artist: 'Example artist', playback, ...options.track };
     } else {
       if (options.writeFails) throw Object.assign(new Error('Simulated timeout'), { name: 'AbortError' });
       if (!options.ignoreWrite) {
@@ -37,6 +37,7 @@ function device(options = {}) {
           const level = url.searchParams.get('volume');
           status.volume = level === 'up' ? status.volume + 1 : level === 'down' ? status.volume - 1 : Number(level);
         }
+        else if (route === 'netusb/setPlayPosition') options.track.play_time = Number(url.searchParams.get('position'));
         else if (route === 'netusb/setPlayback') playback = url.searchParams.get('playback');
       }
       acknowledged = true; result = {};
@@ -275,4 +276,39 @@ test('demo seeks exactly and keeps time through pause and unrelated writes', asy
   for (const bad of [Infinity, NaN, -1, 219, 0.1]) assert.throws(() => room.seek(bad), RangeError);
   await room.execute({ type: 'power', value: 'standby' });
   assert.throws(() => room.seek(0), RangeError);
+});
+
+function serverDevice(options = {}) {
+  const capabilities = features();
+  capabilities.system.input_list.push({ id: 'server', play_info_type: 'netusb' });
+  capabilities.zone[0].input_list.push('server');
+  return device({ features: capabilities, status: { input: 'server' }, track: { play_time: 42, total_time: 218 }, ...options });
+}
+
+test('direct Server seek writes whole seconds once and confirms from playback', async () => {
+  const { client, calls } = serverDevice();
+  const { track } = await client.read();
+  const result = await client.execute({ type: 'seek', value: 111, track });
+  assert.equal(result.track.elapsed, 111);
+  assert.deepEqual(writes(calls).map(({ route, params }) => [route, params]), [['netusb/setPlayPosition', { position: '111' }]]);
+});
+
+test('reject unsupported sources, stale tracks and invalid positions before seeking', async () => {
+  const { client, calls } = serverDevice();
+  const { track } = await client.read();
+  for (const value of [-1, 0.1, 219, NaN, Infinity]) await assert.rejects(client.execute({ type: 'seek', value, track }));
+  await assert.rejects(client.execute({ type: 'seek', value: 60, track: { ...track, title: 'Old song' } }));
+  assert.equal(writes(calls).length, 0);
+  const deezer = device({ track: { play_time: 42, total_time: 218 } });
+  await assert.rejects(deezer.client.execute({ type: 'seek', value: 60, track }));
+  assert.equal(writes(deezer.calls).length, 0);
+});
+
+test('ignored and uncertain seeks do not repeat the write', async () => {
+  for (const options of [{ ignoreWrite: true }, { writeFails: true }]) {
+    const { client, calls } = serverDevice(options);
+    const { track } = await client.read();
+    await assert.rejects(client.execute({ type: 'seek', value: 111, track }));
+    assert.equal(writes(calls).length, 1);
+  }
 });

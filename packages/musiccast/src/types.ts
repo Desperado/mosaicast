@@ -75,6 +75,7 @@ export type Command =
   | { type: 'tunerService'; value: 'previous' | 'next' }
   | { type: 'tunerPreset'; value: number }
   | { type: 'tunerScan'; value: 'start' | 'cancel' }
+  | { type: 'seek'; value: number; track: Track }
   | { type: 'playback'; value: 'play' | 'pause' | 'previous' | 'next' };
 
 export interface Controller {

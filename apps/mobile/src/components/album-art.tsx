@@ -10,7 +10,6 @@ import { Icon } from './icon';
 import { TrackProgress } from './track-progress';
 import { demoCover } from '../state/demo-cover';
 import { sourceLabel } from '@mosaicast/i18n';
-import { ActivityButton } from './now-playing';
 
 export function Transport({ track }: { track: Track }) {
   const { t, busy, pendingCommand, controlsDisabled, execute } = useApp();
@@ -77,11 +76,11 @@ function Artwork({ track, uri, size, toggle, onError, full = false }: {
 }
 
 export function AlbumArt({ track, size }: { track: Track; size: number }) {
-  const { commandError, controlsDisabled, snapshot } = useApp();
+  const { commandError, controlsDisabled, snapshot, activeRoom, deviceState } = useApp();
   const [full, setFull] = useState(false);
   const [failed, setFailed] = useState<string>();
   const uri = failed === track.artwork ? undefined : track.artwork;
-  const key = JSON.stringify([snapshot?.status.input, track.title, track.artist, track.album, track.artwork]);
+  const key = JSON.stringify([activeRoom, deviceState.host, snapshot?.status.input, track.title, track.artist, track.album, track.artwork]);
   const available = !commandError && !controlsDisabled;
   const props = { track, uri, onError: () => setFailed(track.artwork) };
   return <>
@@ -119,7 +118,6 @@ function Immersive({ track, trackKey, uri, close, onError }: { track: Track; tra
           {!!track.duration && track.duration > 0 && track.elapsed !== undefined &&
             <TrackProgress key={JSON.stringify([trackKey, track.duration, track.playback])} elapsed={track.elapsed} duration={track.duration} playing={track.playback === 'play'}/>}
           <Transport track={track}/>
-          <ActivityButton/>
         </View>
       </View>
     </SafeAreaView>

@@ -1,18 +1,16 @@
-import { createContext, useContext, useEffect, useCallback, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useCallback, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { demoCover } from '../state/demo-cover';
 import Constants from 'expo-constants';
 import { requireOptionalNativeModule, uuid } from 'expo';
 import { useApp } from '../state/app';
 import { registerWidget } from '../state/widget-actions';
-import { playerCard, type PlayerCard } from '../state/widget-data';
-import { Button, Copy } from './ui';
+import { placeholder, playerCard, type PlayerCard } from '../state/widget-data';
 
 // Expo Go and binaries built before widgets must still open the player.
 type Surface = typeof import('./player-widget');
 const available = !!requireOptionalNativeModule('ExpoWidgets');
 const link = Constants.expoConfig?.scheme === 'mosaicast-dev' ? 'mosaicast-dev:///listen' : 'mosaicast:///listen';
-const ActivityContext = createContext<{ activity: NonNullable<Surface['activity']>; getCard: () => PlayerCard } | null>(null);
 function instances(activity?: Surface['activity']) {
   try { return activity?.getInstances() ?? []; }
   catch { return []; }
@@ -31,6 +29,7 @@ export function NowPlayingProvider({ children }: { children: ReactNode }) {
   const activity = surface?.activity;
   const [image, setImage] = useState<{ key: string; uri?: string }>();
   const lastUpdate = useRef(0);
+  const lastStart = useRef<number | undefined>(undefined);
   const lastLive = useRef('');
   const [revision, setRevision] = useState(0);
   const art = !real && track ? demoCover(track.title) : preferences.connection === 'direct' ? track?.artwork : undefined;
@@ -39,7 +38,8 @@ export function NowPlayingProvider({ children }: { children: ReactNode }) {
   const cover = key && image?.key === key ? image.uri : undefined;
   const label = track ? (real ? t('lastTrack') : t('demo')) : t('noTrack');
   const status = !real ? t('demo') : t(track?.playback === 'play' ? 'playing' : track?.playback === 'pause' ? 'paused' : 'stopped');
-  const canPublish = ready && preferences.demoStarted && (!real || deviceState.phase !== 'connecting');
+  const enabled = ready && preferences.playerWidget && preferences.demoStarted;
+  const canPublish = enabled && (real || preferences.mode === 'demo') && (!real || deviceState.phase !== 'connecting');
 
   useEffect(() => {
     if (!surface || !canPublish) return;
@@ -57,47 +57,73 @@ export function NowPlayingProvider({ children }: { children: ReactNode }) {
   const playing = track?.playback === 'play';
   const controllable = !!track && (!real || preferences.connection === 'direct');
   const signature = JSON.stringify([track?.title, track?.artist, track?.album, playing, snapshot?.status.input, activeRoom, deviceState.host, cover, label, preferences.language]);
+  const controls = useRef<Pick<PlayerCard, 'buttons' | 'labels'>>({});
   const publish = useEffectEvent((target: Surface) => {
     const card = getCard();
     const url = () => link + '?widget=' + uuid.v4();
     const buttons = controllable ? { previous: url(), toggle: url(), next: url() } : undefined;
     const labels = { previous: t('previousTrack'), toggle: t(playing ? 'pause' : 'play'), next: t('nextTrack') };
+    controls.current = buttons ? { buttons, labels } : {};
     try {
-      target.widget.updateSnapshot({
+      if (!loadingCover) target.widget.updateSnapshot({
         title: card.title, artist: card.artist, label, link, playing, status: '',
-        ...(cover ? { cover } : {}), ...(buttons ? { buttons, labels } : {}),
+        ...(cover ? { cover } : {}), ...controls.current,
       });
-    } catch { return; }
+    } catch { /* Live Activities can still handle taps. */ }
     if (!buttons) return;
     return registerWidget(buttons, playing, action => {
       void widgetPlayback(action).finally(() => setRevision(n => n + 1));
     });
   });
   useEffect(() => {
-    // Publish the cover and its controls together, with a fallback after a failed download.
-    if (surface && canPublish && !loadingCover) return publish(surface);
-  }, [surface, canPublish, signature, controllable, revision, loadingCover]);
+    if (!surface || !ready) return;
+    if (!enabled) {
+      try { surface.widget.updateSnapshot({ ...placeholder, link }); } catch { /* Widget unavailable. */ }
+    } else if (canPublish) return publish(surface);
+  }, [surface, ready, enabled, canPublish, signature, controllable, revision, loadingCover]);
 
+  const attemptedStart = useRef(false);
   const refreshActivity = useEffectEvent(() => {
-    if (!surface || !canPublish) return;
-    const card = getCard();
-    if (!activity) return;
+    if (!activity || !ready || (enabled && !canPublish)) return;
     const live = instances(activity);
-    if (!track || track.playback === 'stop') {
+    if (!enabled || !track || track.playback === 'stop') {
+      attemptedStart.current = false;
+      lastLive.current = '';
       for (const instance of live) void instance.end('immediate').catch(() => {});
       return;
     }
-    if (!live.length) return;
     const now = Date.now();
-    const signatureLive = JSON.stringify([signature, status, track.playback, demoPosition ? track.elapsed : undefined]);
-    if (lastLive.current === signatureLive && now - lastUpdate.current < 15000) return;
+    const signatureLive = JSON.stringify([signature, status, track.playback, controls.current.buttons, demoPosition ? track.elapsed : undefined]);
+    const card = { ...getCard(), ...controls.current };
+    const jumped = card.start !== undefined && lastStart.current !== undefined && Math.abs(card.start - lastStart.current) > 2000;
+    if (!jumped && lastLive.current === signatureLive && now - lastUpdate.current < 15000) return;
+    if (!live.length) {
+      if (attemptedStart.current || AppState.currentState !== 'active') return;
+      attemptedStart.current = true;
+      try { activity.start(card, link, staleDate(card)); }
+      catch { return; } // Respect system authorization. Don't retry on every poll.
+    } else {
+      for (const instance of live) void instance.update(card, staleDate(card)).catch(() => { lastUpdate.current = 0; });
+    }
+    lastStart.current = card.start;
     lastLive.current = signatureLive;
     lastUpdate.current = now;
-    for (const instance of live) void instance.update(card, staleDate(card)).catch(() => { lastUpdate.current = 0; });
   });
   useEffect(() => {
     refreshActivity();
-  }, [activity, surface, canPublish, getCard, track, signature, status, demoPosition]);
+  }, [activity, ready, enabled, canPublish, getCard, track, signature, status, demoPosition, revision, controllable, loadingCover]);
+
+  useEffect(() => {
+    if (!activity || !canPublish) return;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        attemptedStart.current = false;
+        lastUpdate.current = 0;
+        refreshActivity();
+      }
+    });
+    return () => subscription.remove();
+  }, [activity, canPublish]);
 
   // Demo playback has no receiver polls to renew the 30-second freshness window.
   useEffect(() => {
@@ -108,32 +134,5 @@ export function NowPlayingProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(timer);
   }, [activity, real, canPublish, playing]);
 
-  return <ActivityContext.Provider value={activity && track && track.playback !== 'stop' ? { activity, getCard } : null}>{children}</ActivityContext.Provider>;
-}
-
-export function ActivityButton() {
-  const controls = useContext(ActivityContext);
-  const { t } = useApp();
-  const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [active, setActive] = useState(() => !!instances(controls?.activity).length);
-  if (!controls) return null;
-  const { activity, getCard } = controls;
-  async function toggle() {
-    setBusy(true); setError(false);
-    try {
-      const live = activity.getInstances();
-      if (live.length) await Promise.all(live.map(instance => instance.end('immediate')));
-      else {
-        const card = getCard();
-        activity.start(card, link, staleDate(card));
-      }
-      setActive(!live.length);
-    } catch { setError(true); }
-    finally { setBusy(false); }
-  }
-  return <>
-    <Button label={t(active ? 'hideActivity' : 'showActivity')} pending={busy} working={busy} onPress={() => void toggle()}/>
-    {error && <Copy kind="small" accessibilityRole="alert">{t('activityError')}</Copy>}
-  </>;
+  return children;
 }

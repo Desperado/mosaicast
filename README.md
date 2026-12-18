@@ -125,9 +125,9 @@ See [source browsing](docs/source-browsing.md) for scope and validation limits.
 Swipe the cover left for the next track or right for the previous one.
 Double-tap the artwork or use the expand button for an immersive player.
 Double-tap again or use Close to leave. The screen stays awake in this view.
-In demo rooms, tap or drag the timeline to preview a time and release to seek.
-The receiver timeline stays read-only because the documented NetUSB playback
-commands do not specify an absolute time target.
+In demo rooms and on a directly connected Yamaha playing from Server (PC / NAS),
+tap or drag the timeline in either player and release to seek. Other inputs
+and companion mode show progress only (Yamaha Extended Control §7.4).
 
 Native builds include a medium home screen widget with the last observed track.
 Open Mosaicast first, then add the widget through the system picker.
@@ -135,9 +135,11 @@ With demo or direct playback active, the widget shows available cover art
 and previous, play/pause and next controls. A tap opens Mosaicast and runs
 the action once. If the app was terminated, the room changed, or the track
 no longer matches, the tap just opens Listen. Companion mode is display only.
-On iPhone
-you can also start a Live Activity from the immersive player. It can show
-metadata on the lock screen and Dynamic Island. Backgrounding the app pauses
+Player widget is on by default. Switch it off in Settings to clear the Home
+Screen card and end the iPhone Live Activity. On iPhone, playing or paused
+tracks start a Live Activity automatically when the app is active. The Lock
+Screen and expanded Dynamic Island offer the same controls. Tap the card to
+open Listen for seeking. Backgrounding the app pauses
 receiver checks. The activity marks its state stale after 30 seconds or at
 the predicted end of the track, whichever comes first.
 

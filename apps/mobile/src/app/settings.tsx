@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Platform, Switch, View } from 'react-native';
 import { Host, Picker } from '@expo/ui';
 import { Link, router } from 'expo-router';
 import { useApp } from '../state/app';
@@ -18,6 +18,14 @@ export default function Settings() {
           label={value => t(value)} onChange={appearance => void savePreferences({ appearance })}/>
         <Preference title={t('language')} value={preferences.language} options={['system', 'en', 'uk']}
           label={value => t(value === 'en' ? 'english' : value === 'uk' ? 'ukrainian' : 'system')} onChange={language => void savePreferences({ language })}/>
+        {Platform.OS !== 'web' && <View style={styles.spread}>
+          <View style={{ flex: 1 }}>
+            <Copy kind="label">{t('playerWidget')}</Copy>
+            <Copy kind="small">{t(Platform.OS === 'ios' ? 'activityHint' : 'widgetHint')}</Copy>
+          </View>
+          <Switch accessibilityLabel={t('playerWidget')} value={preferences.playerWidget}
+            onValueChange={playerWidget => void savePreferences({ playerWidget })}/>
+        </View>}
       </Card>
       <ActionRow label={t('about')} onPress={() => setAboutOpen(true)}/>
       <ActionRow label={t('showWelcome')} onPress={() => router.push('/?welcome=1')}/>

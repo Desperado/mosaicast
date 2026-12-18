@@ -137,7 +137,21 @@ export class MusicCastClient implements Controller {
     const features = command.type === 'input' ? await this.capabilities() : this.features!;
     const status = parseStatus(await this.request('main/getStatus'));
     let route: string, params: Record<string, string>, confirms: ((value: Status) => boolean) | undefined;
-    if (command.type === 'playback') {
+    if (command.type === 'seek') {
+      // Yamaha Extended Control §7.4 limits absolute positioning to Server.
+      if (status.power !== 'on' || status.input !== 'server' || !features.sources.some(s => s.id === 'server' && s.networkPlayer)) {
+        throw new Error('Seeking requires Server playback.');
+      }
+      const current = parseTrack(await this.request('netusb/getPlayInfo'), status, this.host);
+      const expected = command.track;
+      if (!current || current.playback === 'stop' || current.playback !== expected.playback ||
+          current.title !== expected.title || current.artist !== expected.artist || current.album !== expected.album ||
+          !current.duration || current.duration !== expected.duration || current.elapsed === undefined ||
+          !Number.isSafeInteger(command.value) || command.value < 0 || command.value > current.duration) {
+        throw new Error('Invalid position or track changed.');
+      }
+      route = 'netusb/setPlayPosition'; params = { position: String(command.value) };
+    } else if (command.type === 'playback') {
       if (status.power !== 'on' || !features.sources.some(source => source.id === status.input && source.networkPlayer)) throw new Error('Playback controls are available for powered-on network / USB sources only.');
       route = 'netusb/setPlayback'; params = { playback: command.value };
     } else {
@@ -189,6 +203,13 @@ export class MusicCastClient implements Controller {
         }
         if (!confirms || confirms(updated)) {
           const snapshot: Snapshot = await (command.type === 'volume' || command.type === 'mute' ? this.soundSnapshot(updated) : this.snapshot(updated));
+          if (command.type === 'seek') {
+            const track = snapshot.track;
+            if (updated.input === 'server' && track?.title === command.track.title && track.artist === command.track.artist &&
+                track.album === command.track.album && track.duration === command.track.duration && track.elapsed !== undefined &&
+                track.elapsed >= command.value && track.elapsed <= command.value + (track.playback === 'play' ? 2 : 0)) return snapshot;
+            continue;
+          }
           if (command.type !== 'playback' || !['play', 'pause'].includes(command.value) || snapshot.track?.playback === command.value) return snapshot;
         }
       }

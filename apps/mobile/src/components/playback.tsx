@@ -12,7 +12,7 @@ import { Icon } from './icon';
 const frequency = (value?: number) => value === undefined ? 'FM' : `${Number((value / 1000).toFixed(2))} MHz`;
 
 export function PlaybackPanel() {
-  const { snapshot, colors, t, commandError, real, demoSignal, locale, activeRoom, controlsDisabled, busy, pendingCommand, execute } = useApp();
+  const { snapshot, colors, t, commandError, real, demoSignal, locale, activeRoom, deviceState, controlsDisabled, busy, pendingCommand, execute } = useApp();
   const { width, height, fontScale } = useWindowDimensions();
   const [size, setSize] = useState({ width: 0, height: 0 });
   if (!snapshot) return null;
@@ -48,7 +48,7 @@ export function PlaybackPanel() {
       <Copy kind="small" lines={on ? compact && size.height < 155 ? 1 : 2 : 4}>{subtitle}</Copy>
       {radio && tuner?.band === 'dab' && tuner.stationCount !== undefined && <Copy kind="small">{t('stationsFound')} · {tuner.stationCount}</Copy>}
       {on && track && track.duration !== undefined && track.duration > 0 && track.elapsed !== undefined &&
-        <TrackProgress elapsed={track.elapsed} duration={track.duration} playing={!controlsDisabled && track.playback === 'play'} key={JSON.stringify([activeRoom, status.input, track.title, track.artist, track.duration, track.playback, controlsDisabled])}/>}
+        <TrackProgress elapsed={track.elapsed} duration={track.duration} playing={!controlsDisabled && track.playback === 'play'} key={JSON.stringify([activeRoom, deviceState.host, status.input, track.title, track.artist, track.album, track.duration, track.playback, controlsDisabled])}/>}
     </View>
   </View>;
 }
