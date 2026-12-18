@@ -121,7 +121,7 @@ test('stale external menu guards reject without a write or an uncertainty latch'
 });
 
 test('transport and operations reject arbitrary targets, raw routes and malformed commands', () => {
-  for (const operation of [{ type: 'request', route: 'main/setVolume' }, { type: 'command', command: { type: 'volume', value: 99 } }, { type: 'browse', input: 'arbitrary', index: 0 }, { type: 'browseAction', lease: '1', action: { type: 'play', token: '1', index: -1 } }]) assert.equal(validCompanionRequest(request(1, operation)), false);
+  for (const operation of [{ type: 'request', route: 'main/setVolume' }, { type: 'command', command: { type: 'volume', value: 1.5 } }, { type: 'browse', input: 'arbitrary', index: 0 }, { type: 'browseAction', lease: '1', action: { type: 'play', token: '1', index: -1 } }]) assert.equal(validCompanionRequest(request(1, operation)), false);
 });
 
 

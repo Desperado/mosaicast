@@ -21,7 +21,9 @@ test('standby offers one power action and explains disabled inputs', async ({ pa
   await button(page, en.sources).click();
   await expect(page.getByText(en.standbySources, { exact: true })).toBeVisible();
   await button(page, en.close).last().click();
-  await button(page, en.powerOn).click();
+  const power = page.getByTestId('playback-panel').getByRole('button', { name: en.powerOn, exact: true });
+  await expect(power).toBeInViewport({ ratio: 1 });
+  await power.click();
   await expect(button(page, en.play)).toBeEnabled();
 });
 

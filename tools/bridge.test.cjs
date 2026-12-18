@@ -65,7 +65,7 @@ test('bridge exposes only validated browsing inputs and actions, with typed unce
 
 test('bridge allows only private literal addresses, bounded JSON and supported commands', async () => fixture(async (send, calls) => {
   for (const host of ['8.8.8.8', 'localhost', '127.0.0.1', '192.168.1.50/path']) assert.equal((await send({ host, command: { type: 'power', value: 'on' } })).status, 400);
-  for (const command of [{ type: 'power', value: 'toggle' }, { type: 'volume', value: 63 }, { type: 'input', value: '../system' }, { type: 'power', value: 'on', extra: 'bad' }]) assert.equal((await send({ host: '192.168.1.50', command })).status, 400);
+  for (const command of [{ type: 'power', value: 'toggle' }, { type: 'volume', value: -1 }, { type: 'input', value: '../system' }, { type: 'power', value: 'on', extra: 'bad' }]) assert.equal((await send({ host: '192.168.1.50', command })).status, 400);
   assert.equal((await send({ host: '192.168.1.50' }, {}, '/read', 'GET')).status, 400);
   assert.equal((await send({ host: '192.168.1.50' }, {}, '/raw')).status, 400);
   assert.equal((await send({ host: '192.168.1.50', padding: 'x'.repeat(5000) })).status, 413);

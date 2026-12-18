@@ -53,7 +53,7 @@ in Settings. Verify further native component changes on both platforms. Record
 exact OS/SDK documentation consulted. Use available size, safe areas, native
 accessibility and platform conventions rather than model-specific offsets.
 
-Absolute volume, seeking, app-owned service catalogs/login/favorites editing,
+Seeking, app-owned service catalogs/login/favorites editing,
 real multiroom linking, lyrics, scenes, Siri/widgets and lock-screen playback
 ownership remain outside current implementation. An accepted device request is
 not observed success. Discover real capabilities; demo fixtures never establish

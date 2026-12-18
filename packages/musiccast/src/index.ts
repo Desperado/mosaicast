@@ -19,3 +19,4 @@ export type { PeerRecord, PeerRandom } from './peer-crypto';
 export { createTVPeerController, peerDeviceFetch } from './peer-controller';
 
 export type { PeerInvitation } from './peer';
+export { demoStations, type DemoSignal } from './demo-radio';

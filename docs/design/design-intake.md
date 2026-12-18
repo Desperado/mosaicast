@@ -40,7 +40,7 @@ concept. Browsing and switching input remain separate actions.
 | Connect and read capabilities | `Controller.read()` and parsed features/status | Native onboarding, permission handling, persistence and real read results |
 | Listen and source sheet | Track/status/source types and commands | Native screens and source rows derived from device-reported capabilities |
 | Power, mute, transport | Explicit command values | Pending/outcome UI; confirm the relevant observed state before saying confirmed |
-| Volume slider | Only relative up/down commands | Add validated absolute-volume support with device-reported limits; coalesce gestures; read after an uncertain outcome before another write |
+| Volume slider | Relative buttons and one absolute command on release | Verify device limits, step and refresh after uncertain results on hardware |
 | Offline cached view | No cache or reachability lifecycle | Timestamped snapshots, stale labels, reconnect/resume reads |
 | Rooms | One controller instance | Remembered device collection and independent state per device |
 | Library | No browsing API | Source-specific browsing and explicit playback; use clearly marked demo content until supported |

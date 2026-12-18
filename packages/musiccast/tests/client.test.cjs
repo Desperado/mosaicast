@@ -19,21 +19,25 @@ function device(options = {}) {
     calls.push({ route, params: Object.fromEntries(url.searchParams), init });
     let result;
     if (route === 'system/getDeviceInfo') result = { model_name: 'Example Yamaha' };
-    else if (route === 'system/getFeatures') result = features();
+    else if (route === 'system/getFeatures') result = options.features ?? features();
     else if (route === 'main/getStatus') {
       if (acknowledged && ++confirmationReads <= (options.confirmationFailures || 0)) throw new TypeError('Simulated lost status reply');
       result = { ...status };
     }
     else if (route === 'netusb/getPlayInfo') {
       if (options.trackFails) throw new TypeError('Simulated unreachable');
-      result = { input: status.input, track: 'Example song', artist: 'Example artist', playback };
+      result = { input: status.input, track: 'Example song', artist: 'Example artist', playback, ...options.track };
     } else {
       if (options.writeFails) throw Object.assign(new Error('Simulated timeout'), { name: 'AbortError' });
       if (!options.ignoreWrite) {
         if (route === 'main/setPower') status.power = url.searchParams.get('power');
         else if (route === 'main/setInput') status.input = url.searchParams.get('input');
         else if (route === 'main/setMute') status.mute = url.searchParams.get('enable') === 'true';
-        else if (route === 'main/setVolume') status.volume += url.searchParams.get('volume') === 'up' ? 1 : -1;
+        else if (route === 'main/setVolume') {
+          const level = url.searchParams.get('volume');
+          status.volume = level === 'up' ? status.volume + 1 : level === 'down' ? status.volume - 1 : Number(level);
+        }
+        else if (route === 'netusb/setPlayPosition') options.track.play_time = Number(url.searchParams.get('position'));
         else if (route === 'netusb/setPlayback') playback = url.searchParams.get('playback');
       }
       acknowledged = true; result = {};
@@ -206,4 +210,105 @@ test('sound changes cannot reuse metadata from an externally changed input', asy
   const result = await client.execute({ type: 'mute', value: true });
   assert.equal(result.status.input, 'cd');
   assert.equal(result.track, undefined);
+});
+
+test('absolute volume respects the current cap, step and standby before dispatch', async () => {
+  const limits = features();
+  limits.zone[0].range_step[0] = { id: 'volume', min: 2, max: 62, step: 2 };
+  const { client, calls } = device({ features: limits, status: { max_volume: 20 } });
+  for (const value of [0, 3, 12.5, 22, NaN]) await assert.rejects(client.execute({ type: 'volume', value }), /range or step/);
+  await client.execute({ type: 'volume', value: 12 });
+  assert.equal(writes(calls).length, 0);
+  assert.equal((await client.execute({ type: 'volume', value: 20 })).status.volume, 20);
+  assert.deepEqual(writes(calls).map(c => c.params), [{ volume: '20' }]);
+  const asleep = device({ status: { power: 'standby' } });
+  await assert.rejects(asleep.client.execute({ type: 'volume', value: 8 }));
+  assert.equal(writes(asleep.calls).length, 0);
+});
+
+test('demo accepts slider levels and simulates incremental DAB scans and signal loss', async () => {
+  const controller = demoController();
+  assert.equal((await controller.execute({ type: 'volume', value: 23 })).status.volume, 23);
+  await controller.execute({ type: 'input', value: 'tuner' });
+  await controller.execute({ type: 'tunerBand', value: 'dab' });
+  const scan = value => controller.execute({ type: 'tunerScan', value });
+  assert.equal((await scan('start')).tuner.scanProgress, 0);
+  assert.equal(controller.advanceDemoScan().tuner.scanProgress, 5);
+  assert.equal((await scan('cancel')).tuner.station, 'Harbour Jazz');
+  assert.equal(controller.advanceDemoScan().tuner.scanning, false);
+  for (const [signal, count] of [['strong', 4], ['weak', 2], ['none', 0]]) {
+    controller.setDemoSignal(signal);
+    await scan('start');
+    for (let progress = 5; progress <= 100; progress += 5) {
+      const { tuner } = controller.advanceDemoScan();
+      assert.equal(tuner.scanProgress, progress);
+      assert.equal(tuner.stationCount, Math.floor(count * progress / 100));
+    }
+    const { tuner } = controller.advanceDemoScan();
+    assert.equal(tuner.scanning, false);
+    assert.equal(tuner.ready, count > 0);
+    assert.equal(tuner.presets.length, count);
+  }
+  assert.equal(demoController().signal, 'strong');
+  controller.setDemoSignal('strong');
+  await controller.execute({ type: 'tunerBand', value: 'fm' });
+  const tune = async value => (await controller.execute({ type: 'tunerTune', value })).tuner;
+  assert.equal((await tune('up')).station, '');
+  assert.equal((await tune('auto_up')).station, 'Orchard FM');
+  assert.equal((await tune('auto_down')).frequency, 94500);
+  assert.equal((await tune('auto_down')).station, 'Lunar FM');
+});
+
+test('demo seeks exactly and keeps time through pause and unrelated writes', async () => {
+  let now = 0;
+  const room = demoController(() => now);
+  assert.equal(room.seek(109).track.elapsed, 109);
+  now += 3000;
+  assert.equal(room.position(), 109);
+  await room.execute({ type: 'playback', value: 'play' });
+  now += 5200;
+  assert.equal((await room.execute({ type: 'volume', value: 10 })).track.elapsed, 114);
+  assert.equal(room.seek(0).track.elapsed, 0);
+  now += 2700;
+  await room.execute({ type: 'playback', value: 'pause' });
+  now += 5000;
+  assert.equal(room.position(), 2);
+  for (const bad of [Infinity, NaN, -1, 219, 0.1]) assert.throws(() => room.seek(bad), RangeError);
+  await room.execute({ type: 'power', value: 'standby' });
+  assert.throws(() => room.seek(0), RangeError);
+});
+
+function serverDevice(options = {}) {
+  const capabilities = features();
+  capabilities.system.input_list.push({ id: 'server', play_info_type: 'netusb' });
+  capabilities.zone[0].input_list.push('server');
+  return device({ features: capabilities, status: { input: 'server' }, track: { play_time: 42, total_time: 218 }, ...options });
+}
+
+test('direct Server seek writes whole seconds once and confirms from playback', async () => {
+  const { client, calls } = serverDevice();
+  const { track } = await client.read();
+  const result = await client.execute({ type: 'seek', value: 111, track });
+  assert.equal(result.track.elapsed, 111);
+  assert.deepEqual(writes(calls).map(({ route, params }) => [route, params]), [['netusb/setPlayPosition', { position: '111' }]]);
+});
+
+test('reject unsupported sources, stale tracks and invalid positions before seeking', async () => {
+  const { client, calls } = serverDevice();
+  const { track } = await client.read();
+  for (const value of [-1, 0.1, 219, NaN, Infinity]) await assert.rejects(client.execute({ type: 'seek', value, track }));
+  await assert.rejects(client.execute({ type: 'seek', value: 60, track: { ...track, title: 'Old song' } }));
+  assert.equal(writes(calls).length, 0);
+  const deezer = device({ track: { play_time: 42, total_time: 218 } });
+  await assert.rejects(deezer.client.execute({ type: 'seek', value: 60, track }));
+  assert.equal(writes(deezer.calls).length, 0);
+});
+
+test('ignored and uncertain seeks do not repeat the write', async () => {
+  for (const options of [{ ignoreWrite: true }, { writeFails: true }]) {
+    const { client, calls } = serverDevice(options);
+    const { track } = await client.read();
+    await assert.rejects(client.execute({ type: 'seek', value: 111, track }));
+    assert.equal(writes(calls).length, 1);
+  }
 });

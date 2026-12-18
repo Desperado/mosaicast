@@ -122,12 +122,34 @@ Listen. Play buttons request playback; opening folders does not start it.
 If another remote changes the menu, refresh it before selecting an item.
 See [source browsing](docs/source-browsing.md) for scope and validation limits.
 
+Swipe the cover left for the next track or right for the previous one.
+Double-tap the artwork or use the expand button for an immersive player.
+Double-tap again or use Close to leave. The screen stays awake in this view.
+In demo rooms and on a directly connected Yamaha playing from Server (PC / NAS),
+tap or drag the timeline in either player and release to seek. Other inputs
+and companion mode show progress only (Yamaha Extended Control §7.4).
+
+Native builds include a medium home screen widget with the last observed track.
+Open Mosaicast first, then add the widget through the system picker.
+With demo or direct playback active, the widget shows available cover art
+and previous, play/pause and next controls. A tap opens Mosaicast and runs
+the action once. If the app was terminated, the room changed, or the track
+no longer matches, the tap just opens Listen. Companion mode is display only.
+Player widget is on by default. Switch it off in Settings to clear the Home
+Screen card and end the iPhone Live Activity. On iPhone, playing or paused
+tracks start a Live Activity automatically when the app is active. The Lock
+Screen and expanded Dynamic Island offer the same controls. Tap the card to
+open Listen for seeking. Backgrounding the app pauses
+receiver checks. The activity marks its state stale after 30 seconds or at
+the predicted end of the track, whichever comes first.
+
 Writes are sent once. If a result is uncertain, explicitly refresh status before
 another command. In direct mode on iOS, notifications from the selected Yamaha
 trigger a fresh read of power, input, volume and playback. All direct clients
 also refresh after five seconds of inactivity. Track progress advances locally
 between reads. Updates pause in the background, hidden browser tabs and demo rooms.
-Failed reads back off to one, then two minutes. Idle headphone list updates
+After a failed read, a banner offers an immediate refresh. Automatic retries
+start after five seconds and double the delay up to two minutes. Idle headphone list updates
 keep their 30-second interval. Only a requested Bluetooth search polls every three seconds,
 for at most 30 seconds, before returning to the normal interval.
 Shared phone + TV mode retains its coordinator's two-second receiver updates;
@@ -136,6 +158,21 @@ Next/previous acknowledgement means accepted, not a confirmed track transition.
 On iPhone, foreground physical volume buttons control the connected Yamaha.
 The app restores the phone's original output volume when capture ends. This
 integration still needs physical-device verification in the new preview.
+
+Drag the volume slider to preview a level and release to send one command.
+Use the minus and plus buttons for individual steps. A tap on the track leaves
+the volume unchanged.
+
+For radio, select the tuner source. FM seek stops at the next available station.
+In demo mode, choose **Sources → FM / DAB → Stations** to simulate strong,
+weak or absent reception. Star a station to keep it at the top of its band
+across both demo rooms and restarts. Choose **DAB → Rescan** to watch the
+station count rise or cancel the scan. All stations and track names are fictional.
+
+On receivers advertising DAB scanning, choose **DAB → Rescan** to search again.
+Use **Cancel scan** while scanning. The receiver can report progress and a
+station count. **Presets** lists saved entries by FM frequency or DAB station
+ID. Use the previous and next controls to explore unsaved DAB services.
 
 On Yamaha devices that advertise Bluetooth transmission, **Listen → Bluetooth
 headphones** lets you enable output, search, connect and disconnect. Select a
@@ -159,6 +196,9 @@ not expose pairing deletion, so removal does not erase its pairing records.
 3. Validate source browsing on hardware, then add Library, artwork, broader discovery, and multiroom functions.
 4. Validate the optional companion on both physical devices. Future AI
    action plan must show its actions and require user approval before writes.
+5. Later, prototype a Mosaicast app for Apple Watch (watchOS). Start with
+   album art, track title, artist, and previous, play/pause, and next controls.
+   Evaluate iPhone connectivity and show when the receiver is unavailable.
 
 See [architecture](docs/architecture.md), [design intake](docs/design/design-intake.md),
 and [release checklist](docs/releasing.md). Real-device testing is required

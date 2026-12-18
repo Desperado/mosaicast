@@ -16,14 +16,14 @@
         }
       },
       "bundleIdentifier": "io.github.desperado.mosaicast",
-      "buildNumber": "27"
+      "buildNumber": "31"
     },
     "android": {
       "permissions": [
         "android.permission.INTERNET"
       ],
       "package": "io.github.desperado.mosaicast",
-      "versionCode": 5
+      "versionCode": 8
     },
     "web": {
       "bundler": "metro",
@@ -33,7 +33,21 @@
       "expo-router",
       "expo-localization",
       "./plugins/local-network.cjs",
+      ["expo-asset", { "assets": ["./assets/widget"] }],
       "expo-secure-store",
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [{
+            "name": "MosaicastPlayer",
+            "displayName": "Mosaicast",
+            "description": "Last track seen by Mosaicast",
+            "ios": { "supportedFamilies": ["systemMedium"] },
+            "android": { "minWidth": 220, "minHeight": 100, "targetCellWidth": 4, "targetCellHeight": 2 }
+          }]
+        }
+      ],
       [
         "expo-camera",
         {

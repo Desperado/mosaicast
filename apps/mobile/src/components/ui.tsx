@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle, type TextProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { spacing } from '@mosaicast/design';
+import { radius, spacing } from '@mosaicast/design';
 import { router, Stack } from 'expo-router';
 import { useApp } from '../state/app';
 import { Icon, type IconName } from './icon';
@@ -122,8 +122,15 @@ export function InfoDialog({ visible, title, children, onClose }: { visible: boo
 }
 
 export function ErrorNotice({ message, children }: { message: string; children?: ReactNode }) {
-  const { t } = useApp();
+  const { t, colors, reconnecting, deviceState, busy, refreshing, refresh } = useApp();
   const [open, setOpen] = useState(true);
+  if (reconnecting) return <View style={[styles.row, { backgroundColor: colors.tint, borderRadius: radius.control, paddingLeft: spacing.medium, paddingRight: spacing.small, paddingVertical: 4 }]}>
+    <Icon name="connection" color={colors.accent}/>
+    <Copy kind="small" color={colors.text} style={{ flex: 1 }} accessibilityRole="alert">
+      {t(deviceState.error === 'bridgeError' ? 'reconnectingBridge' : 'reconnecting')}
+    </Copy>
+    <IconButton size={44} name="refresh" label={t('refresh')} pending={busy} working={refreshing} onPress={() => void refresh()}/>
+  </View>;
   return <>
     <Button label={t('errorDetails')} onPress={() => setOpen(true)}/>
     <InfoDialog visible={open} title={t('errorDetails')} onClose={() => setOpen(false)}>

@@ -21,10 +21,14 @@ export function parseTunerFeatures(value: unknown): TunerFeatures | undefined {
 export function parseTuner(data: Record<string, unknown>, features: TunerFeatures): TunerState | undefined {
   if (!tunerBand(data.band) || !features.bands.includes(data.band)) return undefined;
   const info = object(data[data.band]), rds = object(data.rds);
+  const scan = data.band === 'dab' && features.initialScan;
+  const progress = number(info.initial_scan_progress), count = number(info.total_station_num);
   return { band: data.band, preset: Number.isInteger(info.preset) && Number(info.preset) > 0 ? Number(info.preset) : undefined,
     frequency: number(info.freq), station: text(data.band === 'fm' ? rds.program_service : info.service_label),
     text: data.band === 'fm' ? [text(rds.radio_text_a), text(rds.radio_text_b)].filter(Boolean).join(' · ') : text(info.dls),
     ready: data.band === 'fm' ? info.tuned === true : info.status === 'ready',
+    scanProgress: scan && info.status === 'initial_scan' && progress !== undefined && Number.isInteger(progress) && progress >= 0 && progress <= 100 ? progress : undefined,
+    stationCount: scan && count !== undefined && Number.isInteger(count) && count >= 0 && count <= 255 ? count : undefined,
     scanning: data.band === 'dab' && info.status === 'initial_scan',
   };
 }

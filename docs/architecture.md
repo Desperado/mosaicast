@@ -68,8 +68,10 @@ Automatic refreshes leave controls enabled. An enabled control
 reserves its command and waits for any in-flight read instead of dropping the tap.
 No reads or commands overlap within a connection. Polling pauses outside the live
 room, while the app is inactive/backgrounded, and in hidden browser tabs. Resume
-requests a fresh read subject to backoff and pending command recovery. Failed reads back off to one, then two
-minutes; an explicit refresh remains immediate. A requested Bluetooth search
+requests a fresh read subject to backoff and pending command recovery. After a
+failed direct status read, retry after five seconds and double the delay on
+each failure up to two minutes. A successful read resets the delay and removes
+the reconnect banner. The banner also offers an immediate refresh. A requested Bluetooth search
 uses three-second reads for at most 30 seconds, then the normal interval.
 Shared mode uses the active coordinator's existing two-second receiver updates;
 session polling is disabled there. Passive Bluetooth reads never initiate a search.
@@ -89,8 +91,9 @@ are rejected. Reads, menu operations and commands share one client lock.
 
 The private-address check is deliberately conservative: hostnames, IPv6,
 loopback, public addresses, and addresses ending in .0/.255 are unsupported.
-There is no authentication flow, persistent capability caching, room grouping
-or absolute-volume slider.
+There is no authentication flow, persistent capability caching, or room grouping.
+The phone previews volume locally during a drag and submits one absolute level
+on release. The adapter checks the current limit and volume step before writing.
 Connectivity labels describe advertised support, not enabled settings.
 
 Bluetooth output is exposed only for devices advertising `bluetooth_tx_setting`
@@ -199,8 +202,9 @@ tuning actions. Presets preserve device slot indexes and are checked again
 before recall; unknown or empty slots cannot dispatch a command.
 
 FM controls send relative frequency steps or seek. DAB controls change services;
-an off-air service can still be left. An uninitialized DAB list offers an explicit
-scan/cancel only when the receiver advertises `dab_initial_scan`. Band changes
+an off-air service can still be left. DAB scan, rescan and cancellation require
+`dab_initial_scan`. Progress and station counts come from the receiver. The list
+shows saved presets, which can be a subset of the stations found. Band changes
 require an observed matching band. Tuning, service, preset and scan requests are
 accepted once and then observed; asynchronous tuning is not claimed as a
 confirmed station transition. No radio write is retried. Demo radio is fictional
