@@ -33,6 +33,7 @@
       "expo-router",
       "expo-localization",
       "./plugins/local-network.cjs",
+      ["expo-asset", { "assets": ["./assets/widget"] }],
       "expo-secure-store",
       [
         "expo-widgets",
