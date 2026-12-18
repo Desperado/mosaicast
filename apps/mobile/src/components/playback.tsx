@@ -1,19 +1,20 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, View, useWindowDimensions } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, View, useWindowDimensions } from 'react-native';
 import { radius } from '@mosaicast/design';
 import { demoStations } from '@mosaicast/musiccast';
 import { sourceLabel } from '@mosaicast/i18n';
 import { useApp } from '../state/app';
-import { Button, Copy, IconButton, InfoDialog, Mosaic, styles } from './ui';
+import { Button, Copy, IconButton, InfoDialog, styles } from './ui';
+import { TrackProgress } from './track-progress';
+import { AlbumArt } from './album-art';
 import { Icon } from './icon';
 
 const frequency = (value?: number) => value === undefined ? 'FM' : `${Number((value / 1000).toFixed(2))} MHz`;
 
 export function PlaybackPanel() {
-  const { snapshot, colors, t, real, demoSignal, locale, activeRoom, controlsDisabled, busy, pendingCommand, execute } = useApp();
+  const { snapshot, colors, t, commandError, real, demoSignal, locale, activeRoom, controlsDisabled, busy, pendingCommand, execute } = useApp();
   const { width, height, fontScale } = useWindowDimensions();
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [failedArtwork, setFailedArtwork] = useState<string>();
   if (!snapshot) return null;
   const { track, tuner, status } = snapshot;
   const on = status.power === 'on';
@@ -21,7 +22,7 @@ export function PlaybackPanel() {
   const radio = on && input?.tuner;
   const largeText = fontScale > 1.35;
   const compact = !largeText && (height < 700 || width > height || size.height < 240);
-  const artSize = compact ? Math.min(128, Math.max(64, size.width * 0.4), Math.max(64, size.height)) : largeText ? 220 : Math.max(64, Math.min(440, size.width, size.height - 140));
+  const artSize = compact ? Math.min(128, Math.max(64, size.width * 0.4), Math.max(64, size.height)) : largeText ? 220 : Math.max(64, Math.min(440, size.width, size.height - 158));
   const powerDisabled = controlsDisabled || !snapshot.features.controls.includes('power');
   const poweringOn = pendingCommand?.type === 'power' && pendingCommand.value === 'on';
   const title = !on ? t('standby') : radio && tuner?.scanning ? 'DAB' : radio ? tuner?.station || (tuner?.band === 'fm' ? frequency(tuner.frequency) : tuner?.band.toUpperCase() || t('radio')) : track?.title || sourceLabel(locale, status.input, input?.name ?? status.input);
@@ -37,35 +38,18 @@ export function PlaybackPanel() {
       {poweringOn ? <ActivityIndicator size="large" color={colors.accentText}/> :
         <Icon name="power" size={artSize * 0.4} color={colors.accentText}/>}
       {artSize >= 120 && !largeText && <Copy color={colors.accentText}>{t('powerOn')}</Copy>}
-    </Pressable> : <View style={{ width: artSize, height: artSize, alignSelf: 'center', borderRadius: radius.card, overflow: 'hidden', backgroundColor: colors.tint, alignItems: 'center', justifyContent: 'center', borderWidth: track?.artwork ? 0 : 1, borderColor: colors.border }}>
-      {track?.artwork && failedArtwork !== track.artwork ? <Image source={{ uri: track.artwork }} accessibilityLabel={track.album || track.title} resizeMode="cover" onError={() => setFailedArtwork(track.artwork)} style={{ width: '100%', height: '100%' }}/>
-        : track && !real ? <Mosaic fill variant={activeRoom === 'studio' ? 1 : 0}/>
-        : radio && tuner?.band === 'fm' ? <Copy kind="title" lines={1} style={{ fontSize: Math.min(compact ? 22 : 48, artSize * 0.16), lineHeight: compact ? 30 : 58, letterSpacing: -1, textAlign: 'center' }}>{frequency(tuner.frequency)}</Copy>
+    </Pressable> : track && !radio ? <AlbumArt key={JSON.stringify([activeRoom, controlsDisabled, commandError])} track={track} size={artSize}/> : <View style={{ width: artSize, height: artSize, alignSelf: 'center', borderRadius: radius.card, overflow: 'hidden', backgroundColor: colors.tint, alignItems: 'center', justifyContent: 'center' }}>
+      {radio && tuner?.band === 'fm' ? <Copy kind="title" lines={1} style={{ fontSize: Math.min(compact ? 22 : 48, artSize * 0.16), lineHeight: compact ? 30 : 58, letterSpacing: -1, textAlign: 'center' }}>{frequency(tuner.frequency)}</Copy>
         : <Icon name={radio ? 'radio' : 'music'} size={artSize * 0.4} color={colors.accent}/>}
     </View>}
     <View style={{ flex: compact ? 1 : undefined, minWidth: 0, gap: 4 }}>
       <Copy kind="label" lines={1}>{!on ? sourceLabel(locale, status.input, input?.name ?? status.input) : radio ? t('radio') : t('nowPlaying')}{on && track ? ` · ${t(track.playback === 'play' ? 'playing' : track.playback === 'pause' ? 'paused' : 'stopped')}` : ''}</Copy>
-      <Copy kind={compact ? 'heading' : 'title'} lines={2}>{title}</Copy>
-      <Copy kind="small" lines={on ? 2 : 4}>{subtitle}</Copy>
+      <Copy kind={compact ? 'heading' : 'title'} lines={compact && size.height < 155 ? 1 : 2}>{title}</Copy>
+      <Copy kind="small" lines={on ? compact && size.height < 155 ? 1 : 2 : 4}>{subtitle}</Copy>
       {radio && tuner?.band === 'dab' && tuner.stationCount !== undefined && <Copy kind="small">{t('stationsFound')} · {tuner.stationCount}</Copy>}
       {on && track && track.duration !== undefined && track.duration > 0 && track.elapsed !== undefined &&
-        <TrackProgress elapsed={track.elapsed} duration={track.duration} playing={real && !controlsDisabled && track.playback === 'play'} key={JSON.stringify([track.title, track.artist, track.elapsed, track.duration, track.playback])}/>}
+        <TrackProgress elapsed={track.elapsed} duration={track.duration} playing={!controlsDisabled && track.playback === 'play'} key={JSON.stringify([activeRoom, status.input, track.title, track.artist, track.duration, track.playback, controlsDisabled])}/>}
     </View>
-  </View>;
-}
-
-function TrackProgress({ elapsed, duration, playing }: { elapsed: number; duration: number; playing: boolean }) {
-  const { colors, t } = useApp();
-  const [offset, setOffset] = useState(0);
-  useEffect(() => {
-    if (!playing) return;
-    const timer = setInterval(() => setOffset(value => value + 1), 1000);
-    return () => clearInterval(timer);
-  }, [playing]);
-  const position = Math.max(0, Math.min(duration, elapsed + offset));
-  return <View style={{ height: 3, marginTop: 8, backgroundColor: colors.border, borderRadius: 2, overflow: 'hidden' }}
-    accessible accessibilityRole="progressbar" accessibilityLabel={t('nowPlaying')} aria-valuemin={0} aria-valuemax={duration} aria-valuenow={position}>
-    <View style={{ height: '100%', width: `${position / duration * 100}%`, backgroundColor: colors.accent }}/>
   </View>;
 }
 

@@ -38,7 +38,8 @@ export class DeviceSession {
   private schedulePoll(failed = false) {
     this.pollFailures = failed ? this.pollFailures + 1 : 0;
     const scanning = this.state.snapshot?.bluetooth?.updating && this.now() < this.scanUntil;
-    this.nextPoll = this.now() + (failed ? Math.min(120000, 30000 * 2 ** this.pollFailures) : scanning ? 3000 : 5000);
+    const delay = failed ? Math.min(120000, 5000 * 2 ** (this.pollFailures - 1)) : scanning ? 3000 : 5000;
+    this.nextPoll = this.now() + delay;
   }
 
   private listen(controller: Controller) {

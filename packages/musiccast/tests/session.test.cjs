@@ -139,25 +139,38 @@ test('fallback polling waits five seconds after connect, manual refresh and comm
   assert.equal(reads, 5);
 });
 
-test('failed automatic reads back off to one and two minutes; manual refresh remains immediate', async () => {
-  let now = 0, reads = 0, fail = false;
-  const session = new DeviceSession(() => ({ read: async () => { reads++; if (fail) throw new Error('offline'); return snapshot; } }), () => {}, () => now);
+test('failed reads retry after five seconds, double up to two minutes and reset on success', async () => {
+  let now = 0, reads = 0, fail = false, notify;
+  const session = new DeviceSession(() => ({
+    read: async () => { reads++; if (fail) throw new Error('offline'); return snapshot; },
+    listen: changed => { notify = changed; return () => {}; },
+  }), () => {}, () => now);
   await session.connect(host);
   fail = true;
-  now = 30000; await session.poll();
-  now = 89000; await session.poll();
-  assert.equal(reads, 2);
-  now = 90000; await session.poll();
-  now = 209000; await session.poll();
-  assert.equal(reads, 3);
-  now = 210000; await session.poll();
-  now = 211000; fail = false; await session.refresh();
-  assert.equal(reads, 5);
+  now = 5000; await session.poll();
+  for (const delay of [5000, 10000, 20000, 40000, 80000, 120000, 120000]) {
+    assert.equal(session.state.phase, 'stale');
+    assert.equal(session.state.error, 'readError');
+    const before = reads;
+    notify();
+    now += delay - 1; await session.poll();
+    assert.equal(reads, before);
+    now++; await session.poll();
+    assert.equal(reads, before + 1);
+  }
+  fail = false;
+  const before = reads;
+  await session.refresh(); // Manual refresh bypasses the remaining delay.
+  assert.equal(reads, before + 1);
   assert.equal(session.state.phase, 'connected');
-  now = 215999; await session.poll();
-  assert.equal(reads, 5);
-  now = 216000; await session.poll();
-  assert.equal(reads, 6);
+  fail = true;
+  now += 5000; await session.poll();
+  assert.equal(session.state.phase, 'stale');
+  fail = false;
+  now += 5000; await session.poll();
+  assert.equal(session.state.phase, 'connected');
+  assert.equal(session.state.error, undefined);
+  assert.equal(reads, before + 3);
 });
 
 test('only a requested Bluetooth search polls quickly and only for thirty seconds', async () => {

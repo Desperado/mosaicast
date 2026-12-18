@@ -68,8 +68,10 @@ Automatic refreshes leave controls enabled. An enabled control
 reserves its command and waits for any in-flight read instead of dropping the tap.
 No reads or commands overlap within a connection. Polling pauses outside the live
 room, while the app is inactive/backgrounded, and in hidden browser tabs. Resume
-requests a fresh read subject to backoff and pending command recovery. Failed reads back off to one, then two
-minutes; an explicit refresh remains immediate. A requested Bluetooth search
+requests a fresh read subject to backoff and pending command recovery. After a
+failed direct status read, retry after five seconds and double the delay on
+each failure up to two minutes. A successful read resets the delay and removes
+the reconnect banner. The banner also offers an immediate refresh. A requested Bluetooth search
 uses three-second reads for at most 30 seconds, then the normal interval.
 Shared mode uses the active coordinator's existing two-second receiver updates;
 session polling is disabled there. Passive Bluetooth reads never initiate a search.

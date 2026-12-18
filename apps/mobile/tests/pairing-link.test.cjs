@@ -9,7 +9,7 @@ const path = require('node:path');
 const musiccast = path.resolve(__dirname, '../../../packages/musiccast/dist/index.js');
 registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === '../state/pairing-link' && context.parentURL?.endsWith('/+native-intent.tsx')) return next(specifier + '.ts', context);
+    if (['../state/pairing-link', '../state/widget-actions'].includes(specifier) && context.parentURL?.endsWith('/+native-intent.tsx')) return next(specifier + '.ts', context);
     if (specifier === '@mosaicast/musiccast') return { url: pathToFileURL(musiccast).href, shortCircuit: true };
     return next(specifier, context);
   },

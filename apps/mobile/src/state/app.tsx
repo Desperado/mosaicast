@@ -6,6 +6,7 @@ import { themes } from '@mosaicast/design';
 import { translate, type TranslationKey } from '@mosaicast/i18n';
 import { BrowseError, demoController, type DemoSignal, DeviceSession, type BrowseAction, type DeviceState, type DiscoveredDevice, type Command, type Snapshot } from '@mosaicast/musiccast';
 import { PhoneCompanion, type PeerStatus } from './phone-companion';
+import { samePlayback } from './widget-actions';
 import { deviceController } from './device-controller';
 import { useHardwareVolume } from './hardware-volume';
 import { lifecycleChange } from './lifecycle';
@@ -200,6 +201,17 @@ function useAppState() {
     finally { commandLocks.current.delete(room); setBusy(value => ({ ...value, [room]: false })); setPendingCommands(value => ({ ...value, [room]: undefined })); }
   }
 
+  async function widgetPlayback(value: Extract<Command, { type: 'playback' }>['value']) {
+    if (activeRoom === 'device') {
+      const { snapshot, host } = deviceState;
+      const { phase, needsRefresh, busy } = session.state;
+      if (!snapshot || host !== session.state.host || busy || needsRefresh || phase !== 'connected' || companionMode.current) return;
+      await session.refresh(false);
+      if (session.state.host !== host || !samePlayback(snapshot, session.state.snapshot)) return;
+    }
+    await execute({ type: 'playback', value });
+  }
+
   async function connect(host: string) {
     if (session.state.busy) return false;
     companionMode.current = false;
@@ -283,6 +295,8 @@ function useAppState() {
   const locale = resolveLanguage(preferences.language, locales[0]?.languageCode);
   const theme = resolveAppearance(preferences.appearance, systemTheme);
   const real = activeRoom === 'device';
+  const reconnecting = real && preferences.connection === 'direct' && deviceState.phase === 'stale' &&
+    (deviceState.error === 'readError' || deviceState.error === 'bridgeError');
   const demo = real ? undefined : controllers[activeRoom];
   const scanning = !real && snapshots[activeRoom]?.tuner?.scanning;
   useEffect(() => {
@@ -295,6 +309,12 @@ function useAppState() {
     return () => clearInterval(timer);
   }, [activeRoom, controllers, scanning]);
 
+  function seekDemo(seconds: number) {
+    if (activeRoom === 'device' || commandLocks.current.has(activeRoom)) return;
+    const next = controllers[activeRoom].seek(seconds);
+    setSnapshots(previous => ({ ...previous, [activeRoom]: next }));
+  }
+
   function changeDemoSignal(signal: DemoSignal) {
     if (activeRoom === 'device' || commandLocks.current.has(activeRoom) || scanning) return;
     const next = controllers[activeRoom].setDemoSignal(signal);
@@ -304,15 +324,15 @@ function useAppState() {
   const hardwareVolumeUnavailable = useHardwareVolume(real && deviceState.phase === 'connected' && !deviceState.needsRefresh &&
     deviceState.snapshot?.status.power === 'on' && typeof deviceState.snapshot.status.volume === 'number' && !!deviceState.snapshot?.features.volumeRange &&
     deviceState.snapshot.features.controls.includes('volume'), session);
-  return { demoSignal: demo?.signal, changeDemoSignal, ready, preferences, savePreferences, retryLoadPreferences, resetPreferences, storageError, activeRoom, setActiveRoom, snapshots,
+  return { demoPosition: demo?.position, seekDemo, demoSignal: demo?.signal, changeDemoSignal, ready, preferences, savePreferences, retryLoadPreferences, resetPreferences, storageError, activeRoom, setActiveRoom, snapshots,
     snapshot: real ? deviceState.snapshot : snapshots[activeRoom], busy: real ? deviceState.busy : busy[activeRoom] ?? false,
     pendingCommand: real ? deviceState.pendingCommand : pendingCommands[activeRoom],
-    refreshing: real && !!deviceState.refreshing,
+    refreshing: real && !!deviceState.refreshing, reconnecting,
     commandError: real ? deviceState.error : commandError === activeRoom ? 'error' as const : undefined,
     deviceState, real, connect, saveReceivers, forgetReceiver, connectCompanion, peerStatus, approvePeer: () => phoneCompanion.current?.approve(), cancelPeer: () => phoneCompanion.current?.cancelPairing(), takePeerControl: () => phoneCompanion.current?.takeControl(), startDemo, hideBluetoothDevice, hardwareVolumeUnavailable, refresh: () => session.refresh(),
     browseState: real ? deviceState : demoBrowse[activeRoom] ?? {}, loadBrowse, browseAction,
     controlsDisabled: real && (deviceState.phase !== 'connected' || deviceState.needsRefresh),
-    execute, locale, theme, colors: themes[theme], t: (key: TranslationKey) => translate(locale, key) };
+    execute, widgetPlayback, locale, theme, colors: themes[theme], t: (key: TranslationKey) => translate(locale, key) };
 }
 
 const AppContext = createContext<ReturnType<typeof useAppState> | null>(null);

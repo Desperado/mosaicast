@@ -6,12 +6,13 @@ import { canBrowseSource } from '@mosaicast/musiccast';
 import { useApp } from '../../state/app';
 import { Button, Card, Copy, DemoBadge, IconButton, ErrorNotice, Screen, styles } from '../../components/ui';
 import { Icon } from '../../components/icon';
+import { Transport } from '../../components/album-art';
 import { PlaybackPanel, RadioControls, RadioPresetsButton } from '../../components/playback';
 import { VolumeSlider } from '../../components/volume-slider';
 import { Sources } from '../../components/sources';
 
 export default function Listen() {
-  const { colors, t, locale, preferences, connect, snapshot, activeRoom, busy, pendingCommand, refreshing, commandError, execute, real, deviceState, refresh, controlsDisabled, hardwareVolumeUnavailable } = useApp();
+  const { colors, t, locale, preferences, connect, snapshot, activeRoom, busy, pendingCommand, refreshing, reconnecting, commandError, execute, real, deviceState, refresh, controlsDisabled, hardwareVolumeUnavailable } = useApp();
   const { width, height } = useWindowDimensions();
   const focused = usePathname() === '/listen';
   const landscape = width > height;
@@ -54,11 +55,14 @@ export default function Listen() {
     </Pressable>
     <View style={[styles.row, { gap: 4 }]}>
       {!real && <DemoBadge/>}
-      {real && <IconButton size={44} name="refresh" label={t('refresh')} pending={busy} working={refreshing} onPress={() => void refresh()}/>}
+      {real && !reconnecting && <IconButton size={44} name="refresh" label={t('refresh')} pending={busy} working={refreshing} onPress={() => void refresh()}/>}
       {on && <IconButton size={44} name="power" label={t('standby')} pending={busy} working={pendingCommand?.type === 'power'} disabled={disabled || !snapshot.features.controls.includes('power')} onPress={() => void execute({ type: 'power', value: 'standby' })}/>}
       <IconButton size={44} name="settings" label={t('settings')} onPress={() => router.push('/settings')}/>
     </View>
   </View>}>
+    {focused && commandError && <ErrorNotice key={commandError} message={t(commandError)}>
+      <Button label={t('refresh')} disabled={busy} onPress={() => void refresh()}/>
+    </ErrorNotice>}
     <View style={{ flex: 1, minHeight: 0, flexDirection: landscape ? 'row' : 'column', gap: 8 }}>
       <View style={{ flex: 1, minWidth: 0, minHeight: 0, gap: 8 }}>
         <PlaybackPanel/>
@@ -71,12 +75,7 @@ export default function Listen() {
       </View>
       <View style={{ flex: landscape ? 1 : undefined, minWidth: 0, justifyContent: 'center', gap: 8 }}>
         {on && input?.tuner && snapshot.features.tuner && <RadioControls/>}
-        {on && track && <View style={[styles.row, { alignSelf: 'center', gap: 24, paddingVertical: 4 }]}>
-          <IconButton name="previous" label={t('previousTrack')} pending={busy} working={pendingCommand?.type === 'playback' && pendingCommand.value === 'previous'} disabled={disabled} onPress={() => void execute({ type: 'playback', value: 'previous' })}/>
-          <IconButton name={track.playback === 'play' ? 'pause' : 'play'} label={t(track.playback === 'play' ? 'pause' : 'play')} size={height < 740 ? 56 : 72} primary pending={busy} working={pendingCommand?.type === 'playback' && ['play', 'pause'].includes(pendingCommand.value)} disabled={disabled}
-            onPress={() => void execute({ type: 'playback', value: track.playback === 'play' ? 'pause' : 'play' })}/>
-          <IconButton name="next" label={t('nextTrack')} pending={busy} working={pendingCommand?.type === 'playback' && pendingCommand.value === 'next'} disabled={disabled} onPress={() => void execute({ type: 'playback', value: 'next' })}/>
-        </View>}
+        {on && track && <Transport track={track}/>}
         <Card>
           <View style={[styles.row, { gap: 8 }]}>
             <IconButton size={44} name={snapshot.status.mute ? 'muted' : 'volume'} label={t(snapshot.status.mute ? 'unmute' : 'mute')} pending={busy} working={pendingCommand?.type === 'mute'} disabled={disabled || !on || !canMute} onPress={() => void execute({ type: 'mute', value: !snapshot.status.mute })}/>
@@ -93,8 +92,5 @@ export default function Listen() {
     </View>
     <Sources visible={sourcesOpen} onClose={() => setSourcesOpen(false)}/>
     {real && hardwareVolumeUnavailable && <Copy kind="small">{t('volumeButtonsUnavailable')}</Copy>}
-    {focused && commandError && <ErrorNotice key={commandError} message={t(commandError)}>
-      <Button label={t('refresh')} disabled={busy} onPress={() => void refresh()}/>
-    </ErrorNotice>}
   </Screen>;
 }

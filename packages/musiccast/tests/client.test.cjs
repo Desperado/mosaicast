@@ -257,3 +257,22 @@ test('demo accepts slider levels and simulates incremental DAB scans and signal 
   assert.equal((await tune('auto_down')).frequency, 94500);
   assert.equal((await tune('auto_down')).station, 'Lunar FM');
 });
+
+test('demo seeks exactly and keeps time through pause and unrelated writes', async () => {
+  let now = 0;
+  const room = demoController(() => now);
+  assert.equal(room.seek(109).track.elapsed, 109);
+  now += 3000;
+  assert.equal(room.position(), 109);
+  await room.execute({ type: 'playback', value: 'play' });
+  now += 5200;
+  assert.equal((await room.execute({ type: 'volume', value: 10 })).track.elapsed, 114);
+  assert.equal(room.seek(0).track.elapsed, 0);
+  now += 2700;
+  await room.execute({ type: 'playback', value: 'pause' });
+  now += 5000;
+  assert.equal(room.position(), 2);
+  for (const bad of [Infinity, NaN, -1, 219, 0.1]) assert.throws(() => room.seek(bad), RangeError);
+  await room.execute({ type: 'power', value: 'standby' });
+  assert.throws(() => room.seek(0), RangeError);
+});

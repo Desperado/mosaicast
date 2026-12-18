@@ -8,9 +8,9 @@ export default function Bluetooth() {
   const focused = usePathname() === '/bluetooth';
   const { t, busy, commandError, refresh } = useApp();
   return <Screen title={t('bluetoothHeadphones')}>
-    <ScrollArea><BluetoothOutput/></ScrollArea>
     {focused && commandError && <ErrorNotice key={commandError} message={t(commandError)}>
       <Button label={t('refresh')} disabled={busy} onPress={() => void refresh()}/>
     </ErrorNotice>}
+    <ScrollArea><BluetoothOutput/></ScrollArea>
   </Screen>;
 }

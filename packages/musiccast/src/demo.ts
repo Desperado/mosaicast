@@ -3,7 +3,9 @@ import { demoBrowsing } from './demo-browsing';
 
 import { DemoRadio, type DemoSignal } from './demo-radio';
 
-export function demoController(): Controller & {
+export function demoController(now = Date.now): Controller & {
+  position(): number;
+  seek(seconds: number): Snapshot;
   readonly signal: DemoSignal;
   setDemoSignal(signal: DemoSignal): Snapshot;
   advanceDemoScan(): Snapshot;
@@ -31,14 +33,29 @@ export function demoController(): Controller & {
     status: { power: 'on', input: 'deezer', volume: 12, maxVolume: 63, mute: false },
     track: { ...tracks[trackIndex], playback: 'pause', elapsed: 42 },
   };
-  const copy = () => JSON.parse(JSON.stringify({ ...state, tuner: state.status.power === 'on' && state.status.input === 'tuner' ? radio.snapshot() : undefined })) as Snapshot;
+  let started = now();
+  function position() {
+    const track = state.track;
+    const delta = track?.playback === 'play' ? Math.max(0, Math.floor((now() - started) / 1000)) : 0;
+    return Math.min(track?.duration ?? Infinity, (track?.elapsed ?? 0) + delta);
+  }
+  const copy = () => JSON.parse(JSON.stringify({ ...state, track: state.track && { ...state.track, elapsed: position() }, tuner: state.status.power === 'on' && state.status.input === 'tuner' ? radio.snapshot() : undefined })) as Snapshot;
   return {
     mode: 'demo',
+    position,
+    seek(seconds) {
+      const track = state.track;
+      if (!track?.duration || !Number.isInteger(seconds) || seconds < 0 || seconds > track.duration) throw new RangeError('Invalid demo position');
+      track.elapsed = seconds;
+      started = now();
+      return copy();
+    },
     get signal() { return radio.signal; },
     setDemoSignal(signal) { radio.setSignal(signal); return copy(); },
     advanceDemoScan() { radio.advance(); return copy(); },
     ...demoBrowsing(copy, (input, title) => {
-      state = { ...state, status: { ...state.status, input }, track: { title, artist: 'The Quiet Hours', album: 'Low tide hours', playback: 'play', elapsed: 0 } };
+      started = now();
+      state = { ...state, status: { ...state.status, input }, track: { duration: tracks[trackIndex].duration, title, artist: 'The Quiet Hours', album: 'Low tide hours', playback: 'play', elapsed: 0 } };
       return copy();
     }),
     async read() { return copy(); },
@@ -61,6 +78,8 @@ export function demoController(): Controller & {
           radio.execute(command);
           break;
         case 'playback':
+          if (state.track) state.track.elapsed = position();
+          started = now();
           if (command.value === 'previous' || command.value === 'next') {
             trackIndex = (trackIndex + (command.value === 'next' ? 1 : tracks.length - 1)) % tracks.length;
             if (state.track) state.track = { ...tracks[trackIndex], playback: state.track.playback, elapsed: 0 };
