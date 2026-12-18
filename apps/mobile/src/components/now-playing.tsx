@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useCallback, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
 import { demoCover } from '../state/demo-cover';
 import Constants from 'expo-constants';
 import { requireOptionalNativeModule, uuid } from 'expo';
@@ -77,7 +78,7 @@ export function NowPlayingProvider({ children }: { children: ReactNode }) {
     if (surface && canPublish && !loadingCover) return publish(surface);
   }, [surface, canPublish, signature, controllable, revision, loadingCover]);
 
-  useEffect(() => {
+  const refreshActivity = useEffectEvent(() => {
     if (!surface || !canPublish) return;
     const card = getCard();
     if (!activity) return;
@@ -93,7 +94,19 @@ export function NowPlayingProvider({ children }: { children: ReactNode }) {
     lastLive.current = signatureLive;
     lastUpdate.current = now;
     for (const instance of live) void instance.update(card, staleDate(card)).catch(() => { lastUpdate.current = 0; });
+  });
+  useEffect(() => {
+    refreshActivity();
   }, [activity, surface, canPublish, getCard, track, signature, status, demoPosition]);
+
+  // Demo playback has no receiver polls to renew the 30-second freshness window.
+  useEffect(() => {
+    if (!activity || real || !canPublish || !playing) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') refreshActivity();
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [activity, real, canPublish, playing]);
 
   return <ActivityContext.Provider value={activity && track && track.playback !== 'stop' ? { activity, getCard } : null}>{children}</ActivityContext.Provider>;
 }

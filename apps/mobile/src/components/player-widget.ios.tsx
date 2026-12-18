@@ -1,11 +1,14 @@
 import { HStack, Image, Link, ProgressView, Text, VStack } from '@expo/ui/swift-ui';
-import { accessibilityLabel, cornerRadius, font, frame, lineLimit, padding, resizable } from '@expo/ui/swift-ui/modifiers';
+import { accessibilityLabel, containerBackground, widgetURL, cornerRadius, font, frame, lineLimit, padding, resizable } from '@expo/ui/swift-ui/modifiers';
 import { createLiveActivity, createWidget, type LiveActivityEnvironment } from 'expo-widgets';
 import { placeholder, type PlayerCard } from '../state/widget-data';
 
 function HomeCard(props: PlayerCard) {
   'widget';
-  return <HStack spacing={12}>
+  return <HStack spacing={12} modifiers={[
+    containerBackground({ type: 'material', material: 'regular' }, 'widget'),
+    widgetURL(props.link || 'mosaicast:///listen'),
+  ]}>
     {props.cover ? <Image uiImage={props.cover} modifiers={[resizable(), frame({ width: 88, height: 88 }), cornerRadius(12)]}/> :
       <Image systemName="music.note" size={34} color="#818cf8"/>}
     <VStack alignment="leading" spacing={4}>
