@@ -1,7 +1,7 @@
 import { parsePresets, parseTuner } from './tuner';
 import { CommandRejectedError } from './command-error';
 import { parsePlayQueue, validQueueIndex } from './play-queue';
-import { parseBluetoothInfo, parseBluetoothList, parseFeatures, parseStatus, parseTrack, privateIPv4, record } from './parsers';
+import { parseBluetoothInfo, parseBluetoothList, parseCD, parseFeatures, parseStatus, parseTrack, privateIPv4, record } from './parsers';
 import { BrowseError, canBrowseSource, parseBrowsePage, sameBrowsePage, validBrowseAction, validBrowseIndex } from './browsing';
 import type { BluetoothCommand, BluetoothState, BrowseAction, BrowsePage, BrowseResult, Command, Controller, Features, Snapshot, Status } from './types';
 
@@ -18,7 +18,7 @@ export class MusicCastClient implements Controller {
   private revision = 0;
   private lastSnapshot?: Snapshot;
 
-  constructor(readonly host: string, private readonly fetcher: Fetch = (url, options) => globalThis.fetch(url, options), private readonly delay = wait) {
+  constructor(readonly host: string, private readonly fetcher: Fetch = (url, options) => globalThis.fetch(url, options), private readonly delay = wait, private readonly scanDelay = delay) {
     if (!privateIPv4(host)) throw new Error('Enter a private IPv4 address, such as 192.168.1.50.');
   }
 
@@ -89,8 +89,12 @@ export class MusicCastClient implements Controller {
   private async snapshot(status: Status, bluetooth?: BluetoothState): Promise<Snapshot> {
     const features = this.features!;
     let track: Snapshot['track'], trackUnavailable = false;
-    if (status.power === 'on' && features.sources.some(source => source.id === status.input && source.networkPlayer)) {
-      try { track = parseTrack(await this.request('netusb/getPlayInfo'), status, this.host); }
+    const source = features.sources.find(item => item.id === status.input);
+    if (status.power === 'on' && (source?.networkPlayer || source?.cd)) {
+      try {
+        track = source.cd ? parseCD(await this.request('cd/getPlayInfo'))
+          : parseTrack(await this.request('netusb/getPlayInfo'), status, this.host);
+      }
       catch { trackUnavailable = true; }
     }
     let tuner: Snapshot['tuner'];
@@ -137,7 +141,43 @@ export class MusicCastClient implements Controller {
     const features = command.type === 'input' ? await this.capabilities() : this.features!;
     const status = parseStatus(await this.request('main/getStatus'));
     let route: string, params: Record<string, string>, confirms: ((value: Status) => boolean) | undefined;
-    if (command.type === 'seek') {
+    if (command.type === 'queueTrack') {
+      const { page, input, value } = command;
+      if (status.power !== 'on' || status.input !== input || !validBrowseIndex(page.start) ||
+          !features.sources.some(source => source.id === input && canBrowseSource(source))) throw Error('Queue unavailable.');
+      const current = parsePlayQueue(await this.request('netusb/getPlayQueue', { index: String(page.start) }), page.start);
+      const target = current.tracks.find(item => item.index === value);
+      if (!target || target.title === 'Untitled track' || JSON.stringify(current) !== JSON.stringify(page)) throw Error('Queue changed.');
+      // Queue indices are not browse indices. Only play a verified matching list.
+      const list = await this.list(input, page.start);
+      if (list.total !== current.total || list.items.length !== current.tracks.length ||
+          !list.items.every((item, i) => item.text === current.tracks[i].title && item.playable) ||
+          list.items.filter(item => item.text === target.title).length !== 1) throw Error('Queue and playable list differ.');
+      const latest = parseStatus(await this.request('main/getStatus'));
+      if (latest.input !== input || latest.power !== 'on') throw Error('Source changed.');
+      route = 'netusb/setListControl';
+      params = { list_id: 'main', type: 'play', index: String(value), zone: 'main' };
+      confirms = updated => updated.input === input && updated.power === 'on';
+    } else if (command.type === 'music') {
+      const source = features.sources.find(item => item.id === status.input);
+      const { track, value } = command;
+      if (status.power !== 'on' || status.input !== this.lastSnapshot?.status.input ||
+          (!source?.networkPlayer && !source?.cd)) throw Error('Playback changed.');
+      const current = source.cd ? parseCD(await this.request('cd/getPlayInfo'))
+        : parseTrack(await this.request('netusb/getPlayInfo'), status, this.host);
+      if (!current || (current.cd ? JSON.stringify(current.cd) !== JSON.stringify(track.cd)
+          : current.title !== track.title || current.album !== track.album || current.artist !== track.artist)) throw Error('Track changed.');
+      if (value === 'repeat' || value === 'shuffle') {
+        if (!current[value] || current[value] !== track[value]) throw Error('Mode unavailable.');
+        route = (source.cd ? 'cd/' : 'netusb/') + (value === 'repeat' ? 'toggleRepeat' : 'toggleShuffle');
+        params = {};
+      } else {
+        if (status.input !== 'deezer' || !(value === 'favorite' ? current.canFavorite : current.canPlaylist)) throw Error('Action unavailable.');
+        route = 'netusb/managePlay';
+        params = { type: value === 'favorite' ? 'add_bookmark' : 'add_to_playlist', timeout: '8000' };
+      }
+      confirms = updated => updated.input === status.input && updated.power === 'on';
+    } else if (command.type === 'seek') {
       // Yamaha Extended Control §7.4 limits absolute positioning to Server.
       if (status.power !== 'on' || status.input !== 'server' || !features.sources.some(s => s.id === 'server' && s.networkPlayer)) {
         throw new Error('Seeking requires Server playback.');
@@ -151,9 +191,38 @@ export class MusicCastClient implements Controller {
         throw new Error('Invalid position or track changed.');
       }
       route = 'netusb/setPlayPosition'; params = { position: String(command.value) };
-    } else if (command.type === 'playback') {
-      if (status.power !== 'on' || !features.sources.some(source => source.id === status.input && source.networkPlayer)) throw new Error('Playback controls are available for powered-on network / USB sources only.');
-      route = 'netusb/setPlayback'; params = { playback: command.value };
+    } else if (command.type === 'playback' || command.type === 'cdScan' || command.type === 'cdTrack') {
+      const source = features.sources.find(item => item.id === status.input);
+      if (status.power !== 'on' || status.input !== this.lastSnapshot?.status.input) throw new Error('Playback input changed.');
+      if (source?.cd) {
+        const current = parseCD(await this.request('cd/getPlayInfo'));
+        const disc = this.lastSnapshot.track?.cd;
+        if (!disc || !current?.cd || current.cd.seconds !== disc.seconds || current.cd.count !== disc.count ||
+            current.cd.number !== disc.number) throw new Error('Disc or track changed.');
+        route = 'cd/setPlayback';
+        if (command.type === 'cdScan') {
+          if (current.playback !== 'play' || !['forward', 'reverse'].includes(command.value)) throw new Error('CD is not playing.');
+          // End is a distinct release command, even when the start reply is lost.
+          try {
+            await write(route, { playback: `fast_${command.value}_start` }, 1500);
+            await this.scanDelay(2500);
+          } finally {
+            await write(route, { playback: `fast_${command.value}_end` });
+          }
+          await this.delay(500);
+          const result = await this.readSnapshot('playback');
+          if (!result.track?.cd) throw new Error('Check CD playback.');
+          return result;
+        }
+        if (command.type === 'cdTrack') {
+          if (!Number.isInteger(command.value) || command.value < 1 || command.value > disc.count) throw new Error('Invalid CD track.');
+          params = { playback: 'track_select', num: String(command.value) };
+        } else params = { playback: command.value };
+      } else {
+        if (!source?.networkPlayer || command.type !== 'playback') throw new Error('Playback unavailable.');
+        route = 'netusb/setPlayback'; params = { playback: command.value };
+      }
+      confirms = updated => updated.input === status.input && updated.power === 'on';
     } else {
       const capability = command.type === 'input' ? 'input' : command.type;
       if (capability !== 'input' && !features.controls.includes(capability)) throw new Error('This Yamaha does not support that control.');
@@ -190,7 +259,7 @@ export class MusicCastClient implements Controller {
     }
     // Send each write once: a timeout can mean it reached the device already.
     try {
-      await write(route, params);
+      await write(route, params, route === 'netusb/managePlay' ? 10000 : undefined);
       for (let attempt = 0; attempt < 4; attempt++) {
         if (attempt) await this.delay(200 * attempt);
         let updated: Status;
@@ -210,6 +279,14 @@ export class MusicCastClient implements Controller {
                 track.elapsed >= command.value && track.elapsed <= command.value + (track.playback === 'play' ? 2 : 0)) return snapshot;
             continue;
           }
+          if (command.type === 'music' && (command.value === 'shuffle' || command.value === 'repeat') &&
+              (!snapshot.track?.[command.value] || snapshot.track[command.value] === command.track[command.value])) continue;
+          if (command.type === 'queueTrack') {
+            const target = command.page.tracks.find(item => item.index === command.value)!;
+            if (snapshot.track?.playback !== 'play' || snapshot.track.title !== target.title ||
+                (target.artist && snapshot.track.artist !== target.artist)) continue;
+          }
+          if (command.type === 'cdTrack' && snapshot.track?.cd?.number !== command.value) continue;
           if (command.type !== 'playback' || !['play', 'pause'].includes(command.value) || snapshot.track?.playback === command.value) return snapshot;
         }
       }
@@ -303,7 +380,7 @@ export class MusicCastClient implements Controller {
     }
     // Acknowledged tuning can continue asynchronously. Observe it without replaying the write.
     try {
-      await write(route, params);
+      await write(route, params, route === 'netusb/managePlay' ? 10000 : undefined);
       for (let attempt = 0; attempt < 4; attempt++) {
         if (attempt) await this.delay(200 * attempt);
         const next = await this.readSnapshot();

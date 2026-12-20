@@ -1,5 +1,5 @@
-import { HStack, Image, Link, ProgressView, Text, VStack } from '@expo/ui/swift-ui';
-import { accessibilityLabel, containerBackground, widgetURL, cornerRadius, font, frame, labelsHidden, lineLimit, padding, resizable } from '@expo/ui/swift-ui/modifiers';
+import { HStack, Image, Button, ProgressView, Text, VStack } from '@expo/ui/swift-ui';
+import { buttonStyle, accessibilityLabel, containerBackground, widgetURL, cornerRadius, font, frame, labelsHidden, lineLimit, padding, resizable } from '@expo/ui/swift-ui/modifiers';
 import { createLiveActivity, createWidget, type LiveActivityEnvironment } from 'expo-widgets';
 import { placeholder, type PlayerCard } from '../state/widget-data';
 
@@ -16,15 +16,15 @@ function HomeCard(props: PlayerCard) {
       <Text modifiers={[font({ size: 17, weight: 'bold' }), lineLimit(1)]}>{props.title}</Text>
       <Text modifiers={[font({ size: 13 }), lineLimit(1)]}>{props.artist}</Text>
       {props.buttons && props.labels ? <HStack spacing={6}>
-        <Link destination={props.buttons.previous} modifiers={[accessibilityLabel(props.labels.previous)]}>
+        <Button target={props.buttons.previous} modifiers={[buttonStyle('plain'), accessibilityLabel(props.labels.previous)]}>
           <Image systemName="backward.fill" size={19} modifiers={[frame({ width: 44, height: 44 })]}/>
-        </Link>
-        <Link destination={props.buttons.toggle} modifiers={[accessibilityLabel(props.labels.toggle)]}>
+        </Button>
+        <Button target={props.buttons.toggle} modifiers={[buttonStyle('plain'), accessibilityLabel(props.labels.toggle)]}>
           <Image systemName={props.playing ? 'pause.circle.fill' : 'play.circle.fill'} color="#818cf8" size={38} modifiers={[frame({ width: 44, height: 44 })]}/>
-        </Link>
-        <Link destination={props.buttons.next} modifiers={[accessibilityLabel(props.labels.next)]}>
+        </Button>
+        <Button target={props.buttons.next} modifiers={[buttonStyle('plain'), accessibilityLabel(props.labels.next)]}>
           <Image systemName="forward.fill" size={19} modifiers={[frame({ width: 44, height: 44 })]}/>
-        </Link>
+        </Button>
       </HStack> : null}
     </VStack>
   </HStack>;
@@ -33,15 +33,15 @@ function HomeCard(props: PlayerCard) {
 function LiveCard(props: PlayerCard, environment: LiveActivityEnvironment) {
   'widget';
   const controls = props.buttons && props.labels ? <HStack spacing={6}>
-    <Link destination={props.buttons.previous} modifiers={[accessibilityLabel(props.labels.previous)]}>
+    <Button target={props.buttons.previous} modifiers={[buttonStyle('plain'), accessibilityLabel(props.labels.previous)]}>
       <Image systemName="backward.fill" size={19} modifiers={[frame({ width: 44, height: 44 })]}/>
-    </Link>
-    <Link destination={props.buttons.toggle} modifiers={[accessibilityLabel(props.labels.toggle)]}>
+    </Button>
+    <Button target={props.buttons.toggle} modifiers={[buttonStyle('plain'), accessibilityLabel(props.labels.toggle)]}>
       <Image systemName={props.playing ? 'pause.circle.fill' : 'play.circle.fill'} color="#818cf8" size={38} modifiers={[frame({ width: 44, height: 44 })]}/>
-    </Link>
-    <Link destination={props.buttons.next} modifiers={[accessibilityLabel(props.labels.next)]}>
+    </Button>
+    <Button target={props.buttons.next} modifiers={[buttonStyle('plain'), accessibilityLabel(props.labels.next)]}>
       <Image systemName="forward.fill" size={19} modifiers={[frame({ width: 44, height: 44 })]}/>
-    </Link>
+    </Button>
   </HStack> : null;
   const fresh = !environment.isStale;
   const symbol = !fresh ? 'clock' : props.playing ? 'waveform' : 'pause.fill';
@@ -58,7 +58,10 @@ function LiveCard(props: PlayerCard, environment: LiveActivityEnvironment) {
       {controls}
     </VStack>,
     compactLeading: props.cover ? <Image uiImage={props.cover} modifiers={[resizable(), frame({ width: 21, height: 21 }), cornerRadius(4)]}/> : <Image systemName="music.note"/>,
-    compactTrailing: <Image systemName={symbol} color="#818cf8"/>,
+    compactTrailing: fresh ? <HStack spacing={3}>
+      <Image systemName={symbol} size={11} color="#818cf8"/>
+      <Text modifiers={[font({ size: 12, weight: 'medium' }), lineLimit(1), frame({ maxWidth: 62 }), accessibilityLabel(props.title)]}>{props.title}</Text>
+    </HStack> : <Image systemName={symbol} color="#818cf8"/>,
     minimal: <Image systemName={symbol}/>,
     expandedLeading: art,
     expandedCenter: detail,

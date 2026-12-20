@@ -1,5 +1,5 @@
 import { Column, Image, Row, Text } from '@expo/ui/jetpack-compose';
-import { background, cornerRadius, fillMaxSize, paddingAll, openURL, size } from '@expo/ui/jetpack-compose/modifiers';
+import { background, cornerRadius, fillMaxSize, paddingAll, createModifier, openURL, size } from '@expo/ui/jetpack-compose/modifiers';
 import { createWidget, type LiveActivityFactory } from 'expo-widgets';
 import { placeholder, type PlayerCard } from '../state/widget-data';
 
@@ -15,11 +15,11 @@ function HomeCard(props: PlayerCard) {
       <Text color="#a1a1aa" style={{ fontSize: 13 }} maxLines={1}>{props.artist}</Text>
       {props.buttons && props.labels ? <Row verticalAlignment="center">
         <Image source={{ uri: 'mosaicast_previous' }} contentDescription={props.labels.previous}
-          modifiers={[size(48, 48), openURL(props.buttons.previous), paddingAll(10)]}/>
+          modifiers={[size(48, 48), createModifier('clickable', { target: props.buttons.previous }), paddingAll(10)]}/>
         <Image source={{ uri: props.playing ? 'mosaicast_pause' : 'mosaicast_play' }} contentDescription={props.labels.toggle}
-          modifiers={[size(48, 48), background('#6259ed'), cornerRadius(24), openURL(props.buttons.toggle), paddingAll(8)]}/>
+          modifiers={[size(48, 48), background('#6259ed'), cornerRadius(24), createModifier('clickable', { target: props.buttons.toggle }), paddingAll(8)]}/>
         <Image source={{ uri: 'mosaicast_next' }} contentDescription={props.labels.next}
-          modifiers={[size(48, 48), openURL(props.buttons.next), paddingAll(10)]}/>
+          modifiers={[size(48, 48), createModifier('clickable', { target: props.buttons.next }), paddingAll(10)]}/>
       </Row> : null}
     </Column>
   </Row>;

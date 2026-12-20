@@ -1,6 +1,6 @@
 const http = require('node:http');
 const { Buffer } = require('node:buffer');
-const { BrowseError, MusicCastClient, privateIPv4, validCommand, validBrowseAction, validBrowseIndex } = require('../packages/musiccast/dist');
+const { BrowseError, MusicCastClient, privateIPv4, validCommand, validBrowseAction, validBrowseIndex, validQueueIndex } = require('../packages/musiccast/dist');
 
 const origins = new Set([8081, 8091, 19006].flatMap(port => [`http://localhost:${port}`, `http://127.0.0.1:${port}`]));
 function createBridge(createClient = host => new MusicCastClient(host)) {
@@ -19,7 +19,7 @@ function createBridge(createClient = host => new MusicCastClient(host)) {
       response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
       response.writeHead(204); response.end(); return;
     }
-    if (request.method !== 'POST' || !['/read', '/command', '/browse', '/browse-action'].includes(request.url) || request.headers['content-type'] !== 'application/json') {
+    if (request.method !== 'POST' || !['/read', '/command', '/queue', '/browse', '/browse-action'].includes(request.url) || request.headers['content-type'] !== 'application/json') {
       reply(400, { error: 'Unsupported request' }); return;
     }
     if (inFlight >= 8) { reply(429, { error: 'Bridge busy' }); return; }
@@ -36,6 +36,7 @@ function createBridge(createClient = host => new MusicCastClient(host)) {
       catch { reply(400, { error: 'Invalid JSON' }); return; }
       if (!data || typeof data.host !== 'string' || !privateIPv4(data.host) || (request.url === '/command' && !validCommand(data.command))
         || (request.url === '/read' && data.scope !== undefined && data.scope !== 'playback')
+        || (request.url === '/queue' && !validQueueIndex(data.index))
         || (request.url === '/browse' && (!['deezer', 'server', 'usb', 'net_radio'].includes(data.input) || !validBrowseIndex(data.index)))
         || (request.url === '/browse-action' && !validBrowseAction(data.action))) {
         reply(400, { error: 'Invalid address or command' }); return;
@@ -46,6 +47,7 @@ function createBridge(createClient = host => new MusicCastClient(host)) {
       }
       const client = clients.get(data.host);
       const result = request.url === '/read' ? await client.read(data.scope) : request.url === '/command' ? await client.execute(data.command)
+        : request.url === '/queue' ? await client.playQueue(data.index)
         : request.url === '/browse' ? await client.browse(data.input, data.index) : await client.browseAction(data.action);
       reply(200, result);
     } catch (error) { reply(503, { error: 'Device request failed. Refresh before another command.', ...(error instanceof BrowseError ? { code: error.code } : {}) }); }

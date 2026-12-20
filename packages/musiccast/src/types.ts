@@ -5,6 +5,7 @@ export interface Source {
   id: string;
   name: string;
   networkPlayer: boolean;
+  cd?: boolean;
   tuner?: boolean;
 }
 
@@ -32,7 +33,13 @@ export interface Track {
   playback: Playback;
   elapsed?: number;
   duration?: number;
+  quality?: string;
+  repeat?: 'off' | 'one' | 'all';
+  shuffle?: 'on' | 'off';
+  canFavorite?: boolean;
+  canPlaylist?: boolean;
   artwork?: string;
+  cd?: { number: number; count: number; seconds: number };
 }
 
 export interface Snapshot {
@@ -75,6 +82,10 @@ export type Command =
   | { type: 'tunerService'; value: 'previous' | 'next' }
   | { type: 'tunerPreset'; value: number }
   | { type: 'tunerScan'; value: 'start' | 'cancel' }
+  | { type: 'cdScan'; value: 'forward' | 'reverse' }
+  | { type: 'music'; value: 'shuffle' | 'repeat' | 'favorite' | 'playlist'; track: Track }
+  | { type: 'queueTrack'; value: number; input: string; page: PlayQueue }
+  | { type: 'cdTrack'; value: number }
   | { type: 'seek'; value: number; track: Track }
   | { type: 'playback'; value: 'play' | 'pause' | 'previous' | 'next' };
 

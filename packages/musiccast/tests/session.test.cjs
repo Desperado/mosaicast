@@ -453,3 +453,18 @@ test('a failed connection releases its listener and late notifications cannot re
   session.disconnect();
   assert.equal(stopped, 2);
 });
+
+test('queue reads reserve the session and discard results after disconnect', async () => {
+  const pending = deferred();
+  let calls = 0;
+  const session = new DeviceSession(() => ({ read: async () => snapshot, playQueue: () => { calls++; return pending.promise; } }));
+  await session.connect(host);
+  const old = session.playQueue();
+  assert.equal(session.state.busy, true);
+  assert.equal(await session.playQueue(), undefined);
+  assert.equal(calls, 1);
+  session.disconnect();
+  pending.resolve({ total: 1 });
+  assert.equal(await old, undefined);
+  assert.equal(session.state.busy, false);
+});

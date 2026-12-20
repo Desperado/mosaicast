@@ -1,11 +1,15 @@
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import type { ColorValue } from 'react-native';
 
-export type IconName = 'expand' | 'listen' | 'rooms' | 'connection' | 'settings' | 'refresh' | 'power' | 'back' | 'forward' | 'search' | 'chevron' | 'close' | 'plus' | 'minus' | 'play' | 'pause' | 'previous' | 'next' | 'volume' | 'muted' | 'check' | 'music' | 'radio' | 'headphones';
+export type IconName = 'airplay' | 'usb' | 'bluetooth' | 'queue' | 'fastForward' | 'rewind' | 'expand' | 'listen' | 'rooms' | 'connection' | 'settings' | 'refresh' | 'power' | 'back' | 'forward' | 'search' | 'chevron' | 'close' | 'plus' | 'minus' | 'play' | 'pause' | 'previous' | 'next' | 'volume' | 'muted' | 'check' | 'music' | 'radio' | 'headphones';
 
 // Original geometric icons; no third-party icon artwork is bundled.
 export function Icon({ name, color, size = 22 }: { name: IconName; color: ColorValue; size?: number }) {
   const paths: Partial<Record<IconName, string>> = {
+    airplay: 'M6 17H3V4h18v13h-3M12 13l6 8H6Z',
+    usb: 'M12 21V3m-3 3 3-3 3 3M12 16l-6-4V9m6 5 6-4V8m-1-2h2v2h-2Z',
+    bluetooth: 'M5 6l14 11-7 5V2l7 5L5 18',
+    queue: 'M3 5h18M3 11h10M3 17h7M16 12v9l6-4.5Z',
     expand: 'M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6',
     headphones: 'M3 15v-3a9 9 0 0 1 18 0v3M3 14h5v7H6a3 3 0 0 1-3-3ZM21 14h-5v7h2a3 3 0 0 0 3-3Z',
     radio: 'M4 7h16v14H4ZM6 7l12-5M7 11h10M15 15h2m-2 3h2',
@@ -22,6 +26,7 @@ export function Icon({ name, color, size = 22 }: { name: IconName; color: ColorV
     {name === 'listen' ? <><Circle cx={12} cy={12} r={9}/><Circle cx={12} cy={12} r={3}/></>
       : name === 'play' ? <Path d="m8 4 12 8-12 8Z" fill={color} strokeWidth={0}/>
       : name === 'pause' ? <><Rect x={6} y={4} width={4} height={16} rx={1} fill={color} strokeWidth={0}/><Rect x={14} y={4} width={4} height={16} rx={1} fill={color} strokeWidth={0}/></>
+      : name === 'fastForward' || name === 'rewind' ? <Path d={name === 'fastForward' ? 'M2 5L12 12 2 19ZM12 5L22 12 12 19Z' : 'M22 5L12 12 22 19ZM12 5L2 12 12 19Z'} fill={color}/>
       : name === 'previous' || name === 'next' ? <Path d={name === 'next' ? 'M5 5 16 12 5 19ZM19 5v14' : 'M19 5 8 12l11 7ZM5 5v14'} fill={color}/>
       : <><Path d={paths[name]}/>{name === 'radio' && <Circle cx={9} cy={16} r={2}/>}
       {name === 'music' && <><Circle cx={6} cy={18} r={3}/><Circle cx={17} cy={16} r={3}/></>}</>}

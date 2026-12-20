@@ -181,7 +181,7 @@ export class DeviceSession {
       const snapshot = await controller.execute(command);
       if (generation === this.generation) {
         if (command.type === 'bluetoothScan') this.scanUntil = this.now() + 30000;
-        this.update({ snapshot, outcome: command.type === 'bluetoothScan' ? 'bluetoothSearchStarted' : (command.type === 'playback' && ['next', 'previous'].includes(command.value)) || ['tunerTune', 'tunerService', 'tunerPreset', 'tunerScan'].includes(command.type) ? 'accepted' : 'confirmed' });
+        this.update({ snapshot, outcome: command.type === 'bluetoothScan' ? 'bluetoothSearchStarted' : (command.type === 'music' && ['favorite', 'playlist'].includes(command.value)) || (command.type === 'playback' && ['next', 'previous'].includes(command.value)) || ['tunerTune', 'tunerService', 'tunerPreset', 'tunerScan'].includes(command.type) ? 'accepted' : 'confirmed' });
       }
     } catch (error) {
       if (generation === this.generation) {
@@ -197,6 +197,20 @@ export class DeviceSession {
         if (this.state.phase === 'connected' && !this.state.needsRefresh) this.schedulePoll();
         this.update({ busy: false, pendingCommand: undefined });
       }
+    }
+  }
+
+  async playQueue(index = 0) {
+    const controller = this.controller;
+    if (!controller?.playQueue || this.state.busy || this.state.phase !== 'connected' || this.state.needsRefresh) return;
+    const generation = this.generation;
+    this.update({ busy: true });
+    try {
+      if (this.reading && !await this.afterRead(generation)) return;
+      const queue = await controller.playQueue(index);
+      if (generation === this.generation && this.state.phase === 'connected' && !this.state.needsRefresh) return queue;
+    } finally {
+      if (generation === this.generation) this.update({ busy: false });
     }
   }
 

@@ -39,7 +39,19 @@ as discovered hardware. CD and radio examples hide unsupported track controls.
 AsyncStorage holds one versioned preferences record: appearance, language,
 onboarding completion, selected demo/device mode, the selected private IPv4 address, up to
 32 receivers keyed by private IPv4 with their model names, and up to
-512 hidden Bluetooth entries keyed by receiver host and headphone address. System preferences
+512 hidden Bluetooth entries keyed by receiver host and headphone address.
+Recent inputs store up to four IDs per receiver or demo room, filtered against
+the live source list. The recent strip is session-only. The dated history stores up to
+200 observed plays across rooms in local preferences (time, room, source, title,
+artist and album). Clearing a room or forgetting a receiver removes its entries.
+Opening lyrics sends recording metadata to LRCLIB. Deezer links resolve through
+a user-initiated catalog search. Neither lookup runs in demo mode.
+The mobile queue reads eight metadata entries at a time on demand, without
+taking a browse lease. On native direct connections, selecting a row rechecks
+the queue and requires a playable browse page with the same size, position and
+ordered titles. A mismatch rejects the tap before writing. Companion queue
+access remains read-only. Deezer actions require the corresponding capability
+bits and a fresh track match. Acknowledgment does not verify account changes. System preferences
 follow React Native's color-scheme hook and Expo Localization's locale hook;
 unsupported system languages fall back to English. Writes are queued in order,
 including after an earlier failure, and failure is shown with a retry action.
@@ -281,3 +293,21 @@ No independent arbiter is present. An automatic phone takeover during a partitio
 would risk competing coordinators, so the user must first close the TV app and
 explicitly take control. App resume, reconnect and passive reads never replay a
 write or clear uncertainty. Refresh reads actual Yamaha state without restoration.
+
+### Background widget commands
+
+The root postinstall runs `apps/mobile/plugins/widget/install.cjs` to connect
+Expo Widgets intents and Android broadcasts to the native receiver handlers.
+Rebuild both apps after changing these files. When upgrading Expo Widgets,
+review the patch anchors and storage keys against the installed package.
+
+Only the card body links to Listen. Direct playback buttons carry random IDs
+scoped to the current receiver, input and CD fingerprint. The native handler
+checks fresh receiver state, sends one command and reads back the result.
+Demo taps stay in the local JS session. Companion mode publishes no buttons.
+
+On hardware, start playback and background the app. Check previous, pause,
+resume and next from the Home Screen, Lock Screen and expanded Dynamic Island.
+Verify the app stays in the background and the receiver changes once per tap.
+Then tap the title to open Listen. Change the input externally and confirm
+that tapping an old control leaves the new source alone.

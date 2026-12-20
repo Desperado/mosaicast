@@ -10,6 +10,7 @@ async function fixture(run) {
   const server = createBridge(host => ({
     read: async scope => { calls.push({ host, read: true, scope }); return { model: 'Example' }; },
     execute: async command => { calls.push({ host, command }); return { model: 'Example' }; },
+    playQueue: async index => { calls.push({ host, index }); return { start: index }; },
     browse: async (input, index) => { calls.push({ host, input, index }); return { title: 'Example menu' }; },
     browseAction: async action => { calls.push({ host, action }); if (action.token === '99') throw new BrowseError('uncertainError'); return { page: { title: 'Example menu' } }; },
   }));
@@ -101,4 +102,11 @@ test('bridge validates radio command values before any device call', async () =>
   assert.equal(calls.length, 0);
   for (const command of [{ type: 'tunerBand', value: 'dab' }, { type: 'tunerTune', value: 'auto_up' }, { type: 'tunerService', value: 'previous' }, { type: 'tunerPreset', value: 1 }]) assert.equal((await send({ host, command })).status, 200);
   assert.equal(calls.length, 4);
+}));
+
+test('bridge validates queue positions before reading from a receiver', async () => fixture(async (send, calls) => {
+  const host = '192.168.1.50';
+  for (const index of [-1, 65000, '8', null, 2.5]) assert.equal((await send({ host, index }, {}, '/queue')).status, 400);
+  assert.equal((await send({ host, index: 8 }, {}, '/queue')).body.start, 8);
+  assert.deepEqual(calls, [{ host, index: 8 }]);
 }));

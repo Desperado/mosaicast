@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, View, useWindowDimensions } from 'react-native';
 import { radius } from '@mosaicast/design';
@@ -5,7 +6,7 @@ import { demoStations } from '@mosaicast/musiccast';
 import { sourceLabel } from '@mosaicast/i18n';
 import { useApp } from '../state/app';
 import { Button, Copy, IconButton, InfoDialog, styles } from './ui';
-import { TrackProgress } from './track-progress';
+import { TrackProgress, time } from './track-progress';
 import { AlbumArt } from './album-art';
 import { Icon } from './icon';
 
@@ -43,12 +44,17 @@ export function PlaybackPanel() {
         : <Icon name={radio ? 'radio' : 'music'} size={artSize * 0.4} color={colors.accent}/>}
     </View>}
     <View style={{ flex: compact ? 1 : undefined, minWidth: 0, gap: 4 }}>
-      <Copy kind="label" lines={1}>{!on ? sourceLabel(locale, status.input, input?.name ?? status.input) : radio ? t('radio') : t('nowPlaying')}{on && track ? ` · ${t(track.playback === 'play' ? 'playing' : track.playback === 'pause' ? 'paused' : 'stopped')}` : ''}</Copy>
+      <Pressable disabled={!track || !on} accessibilityRole={track && on ? 'button' : undefined}
+        accessibilityLabel={track && on ? [t('songDetails'), title, subtitle, track.quality].filter(Boolean).join(' · ') : undefined}
+        onPress={() => router.push('/song')} style={{ gap: 4 }}>
+      <Copy kind="label" lines={1}>{!on ? sourceLabel(locale, status.input, input?.name ?? status.input) : radio ? t('radio') : t('nowPlaying')}{on && track ? ` · ${t(track.playback === 'play' ? 'playing' : track.playback === 'pause' ? 'paused' : 'stopped')}` : ''}{on && track ? '  •••' : ''}</Copy>
       <Copy kind={compact ? 'heading' : 'title'} lines={compact && size.height < 155 ? 1 : 2}>{title}</Copy>
-      <Copy kind="small" lines={on ? compact && size.height < 155 ? 1 : 2 : 4}>{subtitle}</Copy>
+      <Copy kind="small" lines={on ? compact && size.height < 155 ? 1 : 2 : 4}>{[subtitle, on && track?.quality].filter(Boolean).join(' · ')}</Copy>
+      </Pressable>
       {radio && tuner?.band === 'dab' && tuner.stationCount !== undefined && <Copy kind="small">{t('stationsFound')} · {tuner.stationCount}</Copy>}
+      {track?.cd && !track.duration && <Copy kind="small">{time(track.elapsed ?? 0)}</Copy>}
       {on && track && track.duration !== undefined && track.duration > 0 && track.elapsed !== undefined &&
-        <TrackProgress elapsed={track.elapsed} duration={track.duration} playing={!controlsDisabled && track.playback === 'play'} key={JSON.stringify([activeRoom, deviceState.host, status.input, track.title, track.artist, track.album, track.duration, track.playback, controlsDisabled])}/>}
+        <TrackProgress elapsed={track.elapsed} duration={track.duration} playing={!controlsDisabled && track.playback === 'play'} key={JSON.stringify([activeRoom, deviceState.host, status.input, track.cd?.number, track.title, track.artist, track.album, track.duration])}/>}
     </View>
   </View>;
 }

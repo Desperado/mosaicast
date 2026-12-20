@@ -8,6 +8,7 @@ function phone(original) {
   let volume = original, listener;
   const changes = [], ui = [];
   const output = {
+    setActive: async () => {},
     getVolume: async () => ({ volume }),
     setVolume: async (value, options) => {
       changes.push([value, options.showUI]);
@@ -132,4 +133,32 @@ test('presses during a pending or uncertain Yamaha write are never queued or rep
   assert.equal(writes, 1);
   await session.refresh();
   assert.equal(writes, 1);
+});
+
+test('foreground capture reactivates audio and accepts repeated down presses without reset events', async () => {
+  const native = phone(0.25), steps = [];
+  let active = false;
+  native.output.setActive = async (enabled, async) => {
+    assert.equal(async, false);
+    active = enabled;
+  };
+  let volume = 0.25, stale = false;
+  native.output.getVolume = async () => {
+    assert.ok(active);
+    if (stale) { stale = false; return { volume: 0.25 }; }
+    return { volume };
+  };
+  native.output.setVolume = async value => { stale = volume === 0.25 && value === 0.5; volume = value; };
+  for (let i = 0; i < 2; i++) {
+    active = false;
+    const capture = captureVolumeButtons(native.output, step => steps.push(step), () => assert.fail('Capture failed'));
+    await capture.ready;
+    for (let press = 0; press < 2; press++) {
+      native.press(volume = 0.4375);
+      await settle();
+    }
+    await capture.stop();
+    assert.equal(volume, 0.25);
+  }
+  assert.deepEqual(steps, ['down', 'down', 'down', 'down']);
 });

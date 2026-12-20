@@ -57,7 +57,7 @@ final class ReceiverEvents {
 
   static func invalidates(_ data: Data) -> Bool {
     guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-    for key in ["main", "netusb", "tuner", "system"] {
+    for key in ["main", "netusb", "cd", "tuner", "system"] {
       guard let fields = event[key] as? [String: Any] else { continue }
       // Playback time ticks every second. The UI advances between real reads.
       if fields.keys.contains(where: { $0 != "play_time" }) { return true }

@@ -6,7 +6,8 @@ import { themes } from '@mosaicast/design';
 import { translate, type TranslationKey } from '@mosaicast/i18n';
 import { BrowseError, demoController, type DemoSignal, DeviceSession, type BrowseAction, type DeviceState, type DiscoveredDevice, type Command, type Snapshot } from '@mosaicast/musiccast';
 import { PhoneCompanion, type PeerStatus } from './phone-companion';
-import { samePlayback } from './widget-actions';
+import { rememberTrack, type RecentTrack } from './recent';
+import { useDisc } from './use-disc';
 import { deviceController } from './device-controller';
 import { useHardwareVolume } from './hardware-volume';
 import { lifecycleChange } from './lifecycle';
@@ -135,7 +136,9 @@ function useAppState() {
     const prefs = preferencesRef.current;
     const clearAddress = prefs.address === host && prefs.connection !== 'companion';
     if (!companionMode.current && session.state.host === host) session.disconnect();
-    void savePreferences({ receivers: prefs.receivers.filter(d => d.host !== host), ...(clearAddress ? { address: '' } : {}) });
+    lastListen.current.delete(host);
+    setHistory(value => value.filter(item => item.room !== host));
+    void savePreferences({ listens: prefs.listens.filter(item => item.room !== host), recentSources: prefs.recentSources.filter(item => item.room !== host), receivers: prefs.receivers.filter(d => d.host !== host), ...(clearAddress ? { address: '' } : {}) });
   }
 
   // Lifecycle applies in every room: a background companion must stop with its native listener.
@@ -202,13 +205,7 @@ function useAppState() {
   }
 
   async function widgetPlayback(value: Extract<Command, { type: 'playback' }>['value']) {
-    if (activeRoom === 'device') {
-      const { snapshot, host } = deviceState;
-      const { phase, needsRefresh, busy } = session.state;
-      if (!snapshot || host !== session.state.host || busy || needsRefresh || phase !== 'connected' || companionMode.current) return;
-      await session.refresh(false);
-      if (session.state.host !== host || !samePlayback(snapshot, session.state.snapshot)) return;
-    }
+    if (activeRoom === 'device' || preferencesRef.current.mode !== 'demo') return;
     await execute({ type: 'playback', value });
   }
 
@@ -324,8 +321,53 @@ function useAppState() {
   const hardwareVolumeUnavailable = useHardwareVolume(real && deviceState.phase === 'connected' && !deviceState.needsRefresh &&
     deviceState.snapshot?.status.power === 'on' && typeof deviceState.snapshot.status.volume === 'number' && !!deviceState.snapshot?.features.volumeRange &&
     deviceState.snapshot.features.controls.includes('volume'), session);
-  return { demoPosition: demo?.position, seekDemo, demoSignal: demo?.signal, changeDemoSignal, ready, preferences, savePreferences, retryLoadPreferences, resetPreferences, storageError, activeRoom, setActiveRoom, snapshots,
-    snapshot: real ? deviceState.snapshot : snapshots[activeRoom], busy: real ? deviceState.busy : busy[activeRoom] ?? false,
+  const { cdAlbum, chooseAlbum, discSnapshot } = useDisc(real && preferences.connection === 'direct' ? deviceState.snapshot : undefined);
+  const snapshot = real ? discSnapshot ?? deviceState.snapshot : snapshots[activeRoom];
+  useEffect(() => {
+    const track = snapshot?.track;
+    if (!demo || activeRoom === 'device' || track?.playback !== 'play' || !track.duration) return;
+    const timer = setTimeout(() => {
+      const next = demo.finishTrack();
+      setSnapshots(previous => ({ ...previous, [activeRoom]: next }));
+    }, Math.max(0, track.duration - demo.position()) * 1000 + 50);
+    return () => clearTimeout(timer);
+  }, [demo, activeRoom, snapshot]);
+  const room = real ? deviceState.host : activeRoom;
+  const [history, setHistory] = useState<RecentTrack[]>([]);
+  const lastListen = useRef(new Map<string, string>());
+  const confirmed = ready && (real ? deviceState.phase === 'connected' && !deviceState.needsRefresh
+    : preferences.mode === 'demo' && preferences.demoStarted);
+  useEffect(() => {
+    if (!confirmed || !room) return;
+    if (snapshot?.status.power !== 'on' || snapshot.track?.playback === 'stop') lastListen.current.delete(room);
+    if (snapshot?.status.power !== 'on') return;
+    const input = snapshot.status.input;
+    if (snapshot.track?.playback === 'play' && snapshot.track.title.trim()) {
+      const track = snapshot.track;
+      setHistory(items => rememberTrack(items, room, input, track));
+      const { title, artist, album } = track;
+      const key = JSON.stringify([input, title, artist, album, track.cd?.number]);
+      if (lastListen.current.get(room) !== key) {
+        lastListen.current.set(room, key);
+        const entry = { at: Date.now(), room, input, title, artist, album };
+        void savePreferences({ listens: [entry, ...preferencesRef.current.listens].slice(0, 200) });
+      }
+    }
+    const saved = preferencesRef.current.recentSources;
+    const ids = saved.find(item => item.room === room)?.inputs ?? [];
+    if (ids[0] === input || !snapshot.features.sources.some(source => source.id === input)) return;
+    const inputs = [input, ...ids.filter(id => id !== input)].slice(0, 4);
+    void savePreferences({ recentSources: [{ room, inputs }, ...saved.filter(item => item.room !== room)].slice(0, 34) });
+  }, [confirmed, room, snapshot, savePreferences]);
+  const loadQueue = useCallback(async (index: number) => demo ? demo.playQueue?.(index) : session.playQueue(index), [demo, session]);
+  function clearListens() {
+    setHistory(items => items.filter(item => item.room !== room));
+    void savePreferences({ listens: preferencesRef.current.listens.filter(item => item.room !== room) });
+  }
+  return { loadQueue, clearListens, listens: preferences.listens.filter(item => item.room === room), recentTracks: history.filter(item => item.room === room).slice(0, 12),
+    recentSources: preferences.recentSources.find(item => item.room === room)?.inputs ?? [],
+    cdAlbum, chooseAlbum, demoPosition: demo?.position, seekDemo, demoSignal: demo?.signal, changeDemoSignal, ready, preferences, savePreferences, retryLoadPreferences, resetPreferences, storageError, activeRoom, setActiveRoom, snapshots,
+    snapshot, busy: real ? deviceState.busy : busy[activeRoom] ?? false,
     pendingCommand: real ? deviceState.pendingCommand : pendingCommands[activeRoom],
     refreshing: real && !!deviceState.refreshing, reconnecting,
     commandError: real ? deviceState.error : commandError === activeRoom ? 'error' as const : undefined,

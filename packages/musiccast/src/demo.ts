@@ -5,6 +5,7 @@ import { DemoRadio, type DemoSignal } from './demo-radio';
 
 export function demoController(now = Date.now): Controller & {
   position(): number;
+  finishTrack(): Snapshot;
   seek(seconds: number): Snapshot;
   readonly signal: DemoSignal;
   setDemoSignal(signal: DemoSignal): Snapshot;
@@ -16,6 +17,8 @@ export function demoController(now = Date.now): Controller & {
     { title: 'The blue hour', artist: 'The Quiet Hours', album: 'Evening shapes', duration: 193 },
   ];
   let trackIndex = 0;
+  let repeat = 'off', shuffle = 'off';
+  const favorites = new Set<string>(), playlist = new Set<string>();
   const radio = new DemoRadio();
   let state: Snapshot = {
     model: 'Example listening room', trackUnavailable: false,
@@ -39,10 +42,32 @@ export function demoController(now = Date.now): Controller & {
     const delta = track?.playback === 'play' ? Math.max(0, Math.floor((now() - started) / 1000)) : 0;
     return Math.min(track?.duration ?? Infinity, (track?.elapsed ?? 0) + delta);
   }
-  const copy = () => JSON.parse(JSON.stringify({ ...state, track: state.track && { ...state.track, elapsed: position() }, tuner: state.status.power === 'on' && state.status.input === 'tuner' ? radio.snapshot() : undefined })) as Snapshot;
+  function move(direction: number) {
+    const step = shuffle === 'on' ? 1 + Math.floor(Math.random() * (tracks.length - 1)) : 1;
+    trackIndex = (trackIndex + tracks.length + direction * step) % tracks.length;
+    state.track = { ...tracks[trackIndex], playback: 'play', elapsed: 0 };
+    started = now();
+  }
+  const copy = () => JSON.parse(JSON.stringify({ ...state, track: state.track && { ...state.track, elapsed: position(), repeat, shuffle,
+    quality: 'FLAC · 928 kbps · 44.1 kHz',
+    canFavorite: state.status.input === 'deezer' && !favorites.has(state.track.title),
+    canPlaylist: state.status.input === 'deezer' && !playlist.has(state.track.title) }, tuner: state.status.power === 'on' && state.status.input === 'tuner' ? radio.snapshot() : undefined })) as Snapshot;
   return {
     mode: 'demo',
     position,
+    finishTrack() {
+      const track = state.track;
+      if (track?.playback === 'play' && track.duration && position() >= track.duration) {
+        if (repeat === 'one') {
+          track.elapsed = 0;
+          started = now();
+        } else if (repeat === 'off' && trackIndex === tracks.length - 1) {
+          track.playback = 'stop';
+          track.elapsed = 0;
+        } else move(1);
+      }
+      return copy();
+    },
     seek(seconds) {
       const track = state.track;
       if (!track?.duration || !Number.isInteger(seconds) || seconds < 0 || seconds > track.duration) throw new RangeError('Invalid demo position');
@@ -53,6 +78,15 @@ export function demoController(now = Date.now): Controller & {
     get signal() { return radio.signal; },
     setDemoSignal(signal) { radio.setSignal(signal); return copy(); },
     advanceDemoScan() { radio.advance(); return copy(); },
+    async playQueue(start = 0) {
+      if (!state.track) throw new Error('Queue unavailable');
+      const current = state.track;
+      return { start, total: tracks.length, playingIndex: trackIndex,
+        tracks: tracks.map((entry, index) => {
+          const { title, artist, album } = index === trackIndex ? current : entry;
+          return { index, title, artist, album };
+        }).slice(start) };
+    },
     ...demoBrowsing(copy, (input, title) => {
       started = now();
       state = { ...state, status: { ...state.status, input }, track: { duration: tracks[trackIndex].duration, title, artist: 'The Quiet Hours', album: 'Low tide hours', playback: 'play', elapsed: 0 } };
@@ -77,12 +111,23 @@ export function demoController(now = Date.now): Controller & {
         case 'tunerBand': case 'tunerTune': case 'tunerScan': case 'tunerService': case 'tunerPreset':
           radio.execute(command);
           break;
+        case 'music':
+          if (!state.track) throw Error('No track.');
+          if (command.value === 'shuffle') shuffle = shuffle === 'off' ? 'on' : 'off';
+          else if (command.value === 'repeat') repeat = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
+          else (command.value === 'favorite' ? favorites : playlist).add(state.track.title);
+          break;
+        case 'queueTrack':
+          if (!state.track || !tracks[command.value] || status.input !== command.input) throw Error('Unknown track.');
+          trackIndex = command.value;
+          started = now();
+          state.track = { ...tracks[trackIndex], elapsed: 0, playback: 'play' };
+          break;
         case 'playback':
           if (state.track) state.track.elapsed = position();
           started = now();
           if (command.value === 'previous' || command.value === 'next') {
-            trackIndex = (trackIndex + (command.value === 'next' ? 1 : tracks.length - 1)) % tracks.length;
-            if (state.track) state.track = { ...tracks[trackIndex], playback: state.track.playback, elapsed: 0 };
+            move(command.value === 'next' ? 1 : -1);
           }
           if (state.track) state.track = { ...state.track, playback: command.value === 'pause' ? 'pause' : 'play' };
           break;

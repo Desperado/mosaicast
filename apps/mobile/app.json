@@ -16,14 +16,14 @@
         }
       },
       "bundleIdentifier": "io.github.desperado.mosaicast",
-      "buildNumber": "31"
+      "buildNumber": "36"
     },
     "android": {
       "permissions": [
         "android.permission.INTERNET"
       ],
       "package": "io.github.desperado.mosaicast",
-      "versionCode": 8
+      "versionCode": 9
     },
     "web": {
       "bundler": "metro",

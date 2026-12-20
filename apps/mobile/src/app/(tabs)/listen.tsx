@@ -12,7 +12,7 @@ import { VolumeSlider } from '../../components/volume-slider';
 import { Sources } from '../../components/sources';
 
 export default function Listen() {
-  const { colors, t, locale, preferences, connect, snapshot, activeRoom, busy, pendingCommand, refreshing, reconnecting, commandError, execute, real, deviceState, refresh, controlsDisabled, hardwareVolumeUnavailable } = useApp();
+  const { colors, t, locale, preferences, connect, snapshot, recentTracks, activeRoom, busy, pendingCommand, refreshing, reconnecting, commandError, execute, real, deviceState, refresh, controlsDisabled, hardwareVolumeUnavailable } = useApp();
   const { width, height } = useWindowDimensions();
   const focused = usePathname() === '/listen';
   const landscape = width > height;
@@ -68,6 +68,8 @@ export default function Listen() {
         <PlaybackPanel/>
         <View style={[styles.row, { gap: 8 }]}>
           <View style={{ flex: 1, minWidth: 0 }}><Button label={sourceLabel(locale, snapshot.status.input, input?.name ?? snapshot.status.input)} accessibilityLabel={t('sources')} icon="music" onPress={() => setSourcesOpen(true)}/></View>
+          {on && (input?.networkPlayer || recentTracks.length > 0) && <IconButton name="queue" label={t('queue')} pending={busy} onPress={() => router.push('/queue')}/>}
+          {track?.cd && preferences.connection === 'direct' && <View style={{ flex: 1, minWidth: 0 }}><Button label={t('cdTracks')} disabled={disabled || busy} onPress={() => router.push('/disc')}/></View>}
           {input?.tuner && snapshot.features.tuner?.presets && <View style={{ flex: 1, minWidth: 0 }}><RadioPresetsButton/></View>}
           {input && canBrowseSource(input) && <View style={{ flex: 1, minWidth: 0 }}><Button label={t('browse')} accessibilityLabel={t('browseSource')} pending={busy} disabled={disabled || !on} onPress={() => router.push({ pathname: '/browse', params: { input: input.id } })}/></View>}
           {real && snapshot.features.bluetoothOutput && <IconButton name="headphones" label={t('bluetoothHeadphones')} onPress={() => router.push('/bluetooth')}/>}

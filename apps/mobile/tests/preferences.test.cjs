@@ -102,3 +102,17 @@ test('player widget starts enabled on new and upgraded installs and remembers op
   assert.equal(parsePreferences('{"version":1}').playerWidget, true);
   assert.equal(parsePreferences('{"version":1,"playerWidget":false}').playerWidget, false);
 });
+
+test('recent inputs are bounded and restricted to valid rooms and IDs', () => {
+  const recentSources = [{ room: 'studio', inputs: ['usb', 'usb', 3, '', 'server', 'deezer', 'cd', 'airplay'] },
+    { room: 'not a receiver', inputs: ['cd'] }, null];
+  assert.deepEqual(parsePreferences(JSON.stringify({ version: 1, recentSources })).recentSources,
+    [{ room: 'studio', inputs: ['usb', 'server', 'deezer', 'cd'] }]);
+});
+
+test('history restores only bounded display fields, timestamps and valid rooms', () => {
+  const song = { at: 123, room: 'livingRoom', title: 'Sunday', album: 'Home', artist: 'Band', input: 'usb' };
+  const load = listens => parsePreferences(JSON.stringify({ version: 1, listens })).listens;
+  assert.deepEqual(load([{ ...song, artwork: 'omit' }, { ...song, at: -1 }, { ...song, room: 'other' }]), [song]);
+  assert.equal(load(Array(250).fill(song)).length, 200);
+});

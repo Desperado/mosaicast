@@ -132,9 +132,19 @@ and companion mode show progress only (Yamaha Extended Control §7.4).
 Native builds include a medium home screen widget with the last observed track.
 Open Mosaicast first, then add the widget through the system picker.
 With demo or direct playback active, the widget shows available cover art
-and previous, play/pause and next controls. A tap opens Mosaicast and runs
-the action once. If the app was terminated, the room changed, or the track
-no longer matches, the tap just opens Listen. Companion mode is display only.
+and previous, play/pause and next controls. Tap the cover or text to open Listen.
+Direct mode buttons run in the background. Each tap checks power, input and
+playback before sending a single command. Demo buttons need a running demo.
+Interactive buttons require iOS 17 or newer on iPhone. Companion mode is display only.
+
+On receivers advertising CD playback, open CD tracks to select a track.
+The inner transport buttons scan briefly in either direction during playback.
+Yamaha does not offer exact CD positioning. For discs without CD-Text, search
+by artist and album in CD tracks. Only the typed query and selected album ID
+go to Deezer. The app downloads artwork from Deezer’s image CDN. It remembers
+the selected edition locally by track count and total duration. Use Unlink
+album if a different disc shares those values.
+
 Player widget is on by default. Switch it off in Settings to clear the Home
 Screen card and end the iPhone Live Activity. On iPhone, playing or paused
 tracks start a Live Activity automatically when the app is active. The Lock

@@ -13,3 +13,13 @@ test('native Swift reader selects Wi-Fi and filters receiver notifications', { s
     assert.match(execFileSync(binary, { encoding: 'utf8' }), /passed/);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('Swift widget validates the target, reads live state and never repeats an uncertain write', { skip: process.platform !== 'darwin' }, () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'mosaicast-widget-'));
+  try {
+    const binary = path.join(directory, 'widget-test');
+    execFileSync('xcrun', ['swiftc', path.resolve(__dirname, '../plugins/widget/ReceiverControl.swift'),
+      path.resolve(__dirname, 'native/WidgetTest.swift'), '-o', binary]);
+    assert.match(execFileSync(binary, { encoding: 'utf8' }), /passed/);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});

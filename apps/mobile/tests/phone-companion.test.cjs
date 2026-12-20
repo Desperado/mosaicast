@@ -12,7 +12,7 @@ const musiccast = path.resolve(__dirname, '../../../packages/musiccast/dist/inde
 const stubs = {
   // The module reads its native peer once; delegate so each test supplies its own.
   expo: 'export const requireOptionalNativeModule = () => new Proxy({}, { get: (_, key) => globalThis.peerNative[key] });',
-  'react-native': 'export const Platform = { OS: "ios" };',
+  'react-native': 'export const AppState = { currentState: "active" }; export const Platform = { OS: "ios" };',
   'expo-network': 'export const getIpAddressAsync = async () => { throw new Error("Unexpected Expo lookup"); };',
   './pairing-store': 'export const loadPairing = async () => { if (globalThis.peerStore?.loadError) throw new Error("storage unavailable"); return globalThis.peerStore?.record; }; export const savePairing = async value => globalThis.peerStore?.save(value);',
   '@mosaicast/musiccast': `import { createRequire } from 'node:module'; const m = createRequire(${JSON.stringify(musiccast)})(${JSON.stringify(musiccast)});

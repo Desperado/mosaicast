@@ -4,7 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { widgetsDirectory } from 'expo-widgets';
 
-// Only the direct adapter's validated Yamaha artwork reaches here. Keep two
+// Use validated receiver or catalog artwork and bundled demo assets. Keep two
 // thumbnails so an older widget render can finish while the next is prepared.
 let slot = 0;
 export async function saveCover(url: string | number, signal: AbortSignal) {

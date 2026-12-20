@@ -46,6 +46,8 @@ export function validCommand(value: unknown): value is Command {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const c = value as Record<string, unknown>;
   if (Object.keys(c).length !== 2 || !('type' in c) || !('value' in c)) return false;
+  if (c.type === 'cdTrack') return typeof c.value === 'number' && Number.isInteger(c.value) && c.value >= 1 && c.value <= 512;
+  if (c.type === 'cdScan') return c.value === 'forward' || c.value === 'reverse';
   if (c.type === 'volume' && typeof c.value === 'number') return Number.isSafeInteger(c.value) && c.value >= 0;
   if (c.type === 'input') return typeof c.value === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(c.value);
   if (c.type === 'tunerPreset') return typeof c.value === 'number' && Number.isInteger(c.value) && c.value >= 1 && c.value <= 256;
@@ -62,7 +64,7 @@ export function validCompanionRequest(value: unknown): value is CompanionRequest
   if (!op || typeof op !== 'object' || Array.isArray(op)) return false;
   switch (op.type) {
     case 'observe': case 'reconcile': case 'release': return Object.keys(op).length === 1;
-    case 'command': return validCommand(op.command) && Object.keys(op).length === 2;
+    case 'command': return validCommand(op.command) && op.command.type !== 'cdScan' && op.command.type !== 'cdTrack' && Object.keys(op).length === 2;
     case 'queue': return validQueueIndex(op.index) && Object.keys(op).length === 2;
     case 'browse': return ['deezer', 'server', 'usb', 'net_radio'].includes(op.input) && validBrowseIndex(op.index) && (op.takeover === undefined || typeof op.takeover === 'boolean');
     case 'browseAction': return validBrowseAction(op.action) && typeof op.lease === 'string' && op.lease.length <= 80;

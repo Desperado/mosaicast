@@ -1,25 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Image, Modal, Platform, StyleSheet, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useKeepAwake } from 'expo-keep-awake';
 import { radius, spacing } from '@mosaicast/design';
 import type { Track } from '@mosaicast/musiccast';
 import { useApp } from '../state/app';
 import { Copy, IconButton, styles } from './ui';
 import { Icon } from './icon';
-import { TrackProgress } from './track-progress';
+import { TrackProgress, time } from './track-progress';
 import { demoCover } from '../state/demo-cover';
 import { sourceLabel } from '@mosaicast/i18n';
 
 export function Transport({ track }: { track: Track }) {
-  const { t, busy, pendingCommand, controlsDisabled, execute } = useApp();
+  const { t, preferences, busy, pendingCommand, controlsDisabled, execute } = useApp();
   const { height } = useWindowDimensions();
   const pending = pendingCommand?.type === 'playback' ? pendingCommand.value : undefined;
   const toggle = track.playback === 'play' ? 'pause' : 'play';
-  return <View style={[styles.row, { alignSelf: 'center', gap: 24, paddingVertical: 4 }]}>
+  const cd = track.cd && preferences.connection === 'direct';
+  const scan = (value: 'reverse' | 'forward') => cd && <IconButton name={value === 'forward' ? 'fastForward' : 'rewind'}
+    size={44} label={t(value === 'forward' ? 'cdForward' : 'cdRewind')} pending={busy}
+    working={pendingCommand?.type === 'cdScan' && pendingCommand.value === value} disabled={controlsDisabled || track.playback !== 'play'}
+    onPress={() => void execute({ type: 'cdScan', value })}/>;
+  return <View style={[styles.row, { alignSelf: 'center', gap: cd ? 4 : 24, paddingVertical: 4 }]}>
     <IconButton name="previous" label={t('previousTrack')} pending={busy} working={pending === 'previous'} disabled={controlsDisabled} onPress={() => void execute({ type: 'playback', value: 'previous' })}/>
-    <IconButton name={toggle} label={t(toggle)} size={height < 740 ? 56 : 72} primary pending={busy} working={pending === 'play' || pending === 'pause'} disabled={controlsDisabled} onPress={() => void execute({ type: 'playback', value: toggle })}/>
-    <IconButton name="next" label={t('nextTrack')} pending={busy} working={pending === 'next'} disabled={controlsDisabled} onPress={() => void execute({ type: 'playback', value: 'next' })}/>
+    {scan('reverse')}
+    <IconButton name={toggle} label={t(toggle)} size={cd || height < 740 ? 56 : 72} primary pending={busy} working={pending === 'play' || pending === 'pause'} disabled={controlsDisabled} onPress={() => void execute({ type: 'playback', value: toggle })}/>
+    {scan('forward')}
+    <IconButton name="next"  label={t('nextTrack')} pending={busy} working={pending === 'next'} disabled={controlsDisabled} onPress={() => void execute({ type: 'playback', value: 'next' })}/>
   </View>;
 }
 
@@ -80,7 +88,7 @@ export function AlbumArt({ track, size }: { track: Track; size: number }) {
   const [full, setFull] = useState(false);
   const [failed, setFailed] = useState<string>();
   const uri = failed === track.artwork ? undefined : track.artwork;
-  const key = JSON.stringify([activeRoom, deviceState.host, snapshot?.status.input, track.title, track.artist, track.album, track.artwork]);
+  const key = JSON.stringify([activeRoom, deviceState.host, snapshot?.status.input, track.cd?.number, track.title, track.artist, track.album, track.artwork]);
   const available = !commandError && !controlsDisabled;
   const props = { track, uri, onError: () => setFailed(track.artwork) };
   return <>
@@ -99,7 +107,7 @@ function Immersive({ track, trackKey, uri, close, onError }: { track: Track; tra
   const landscape = width > height;
   const [space, setSpace] = useState(0);
   useKeepAwake(undefined, { suppressDeactivateWarnings: true });
-  return <View testID="immersive" style={{ flex: 1, backgroundColor: colors.background }} accessibilityViewIsModal>
+  return <GestureHandlerRootView testID="immersive" style={{ flex: 1, backgroundColor: colors.background }} accessibilityViewIsModal>
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: 0.32, justifyContent: 'center', overflow: 'hidden' }]}>
       {background && <Image source={background} blurRadius={50} style={[StyleSheet.absoluteFill, { width: '100%', height: '100%', transform: [{ scale: 1.15 }] }]}/>}
     </View>
@@ -115,13 +123,14 @@ function Immersive({ track, trackKey, uri, close, onError }: { track: Track; tra
         <View style={{ flex: landscape ? 1 : undefined, minWidth: 0, justifyContent: 'center', gap: spacing.small }}>
           <ScrollingTitle key={track.title} title={track.title || t('noTrack')}/>
           <Copy lines={1} color={colors.muted}>{[track.artist, track.album].filter(Boolean).join(' · ')}</Copy>
+          {track?.cd && !track.duration && <Copy kind="small">{time(track.elapsed ?? 0)}</Copy>}
           {!!track.duration && track.duration > 0 && track.elapsed !== undefined &&
-            <TrackProgress key={JSON.stringify([trackKey, track.duration, track.playback])} elapsed={track.elapsed} duration={track.duration} playing={track.playback === 'play'}/>}
+            <TrackProgress key={JSON.stringify([trackKey, track.duration])} elapsed={track.elapsed} duration={track.duration} playing={track.playback === 'play'}/>}
           <Transport track={track}/>
         </View>
       </View>
     </SafeAreaView>
-  </View>;
+  </GestureHandlerRootView>;
 }
 
 function ScrollingTitle({ title }: { title: string }) {

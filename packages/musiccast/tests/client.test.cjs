@@ -24,6 +24,9 @@ function device(options = {}) {
       if (acknowledged && ++confirmationReads <= (options.confirmationFailures || 0)) throw new TypeError('Simulated lost status reply');
       result = { ...status };
     }
+    else if (route === 'cd/getPlayInfo') {
+      result = { device_status: 'ready', playback, track_number: 1, total_tracks: 11, disc_time: 2530, play_time: 13, total_time: 0, ...options.disc };
+    }
     else if (route === 'netusb/getPlayInfo') {
       if (options.trackFails) throw new TypeError('Simulated unreachable');
       result = { input: status.input, track: 'Example song', artist: 'Example artist', playback, ...options.track };
@@ -38,13 +41,18 @@ function device(options = {}) {
           status.volume = level === 'up' ? status.volume + 1 : level === 'down' ? status.volume - 1 : Number(level);
         }
         else if (route === 'netusb/setPlayPosition') options.track.play_time = Number(url.searchParams.get('position'));
+        else if (route === 'cd/setPlayback') {
+          const value = url.searchParams.get('playback');
+          if (value === 'track_select') options.disc.track_number = Number(url.searchParams.get('num'));
+          if (value === 'play' || value === 'pause') playback = value;
+        }
         else if (route === 'netusb/setPlayback') playback = url.searchParams.get('playback');
       }
       acknowledged = true; result = {};
     }
     return new Response(JSON.stringify({ response_code: 0, ...result }));
   };
-  return { client: new MusicCastClient(host, fetcher, async () => {}), calls };
+  return { client: new MusicCastClient(host, fetcher, async () => {}, options.scanDelay), calls };
 }
 const writes = calls => calls.filter(call => call.route.includes('/set'));
 
@@ -310,5 +318,48 @@ test('ignored and uncertain seeks do not repeat the write', async () => {
     const { track } = await client.read();
     await assert.rejects(client.execute({ type: 'seek', value: 111, track }));
     assert.equal(writes(calls).length, 1);
+  }
+});
+
+test('CD transport uses the advertised CD route and 1-based selection without CD-Text', async () => {
+  const disc = {};
+  const { client, calls } = device({ status: { input: 'cd' }, disc });
+  const { track } = await client.read();
+  assert.deepEqual(track.cd, { number: 1, count: 11, seconds: 2530 });
+  assert.equal(track.title, 'CD · 1 / 11');
+  assert.equal(track.duration, undefined);
+  assert.equal(track.elapsed, 13);
+  assert.equal((await client.execute({ type: 'cdTrack', value: 11 })).track.cd.number, 11);
+  for (const value of ['play', 'previous', 'next', 'pause']) await client.execute({ type: 'playback', value });
+  assert.deepEqual(writes(calls)[0].params, { playback: 'track_select', num: '11' });
+  assert.ok(calls.every(c => !c.route.startsWith('netusb/')));
+  for (const value of [0, 12, 1.5]) await assert.rejects(client.execute({ type: 'cdTrack', value }));
+  await assert.rejects(client.execute({ type: 'cdScan', value: 'forward' }));
+  disc.disc_time = 1200;
+  await assert.rejects(client.execute({ type: 'playback', value: 'next' }));
+  assert.equal(writes(calls).length, 5);
+});
+
+test('CD scan always releases once, including when the start reply is lost', async () => {
+  for (const writeFails of [false, true]) {
+    const delays = [];
+    const { client, calls } = device({ status: { input: 'cd' }, disc: { playback: 'play' }, writeFails, scanDelay: async ms => delays.push(ms) });
+    await client.read();
+    const scan = client.execute({ type: 'cdScan', value: 'reverse' });
+    if (writeFails) await assert.rejects(scan);
+    else await scan;
+    assert.deepEqual(delays, writeFails ? [] : [2500]);
+    assert.deepEqual(writes(calls).map(c => c.params.playback), ['fast_reverse_start', 'fast_reverse_end']);
+  }
+});
+
+test('no CD commands on another input, unadvertised CD, invalid media or an open tray', async () => {
+  const unsupported = features();
+  delete unsupported.system.input_list[1].play_info_type;
+  for (const options of [{ status: { input: 'deezer' } }, { features: unsupported }, { disc: { track_number: 12 } }, { disc: { device_status: 'open' } }]) {
+    const { client, calls } = device({ status: { input: 'cd' }, ...options });
+    assert.equal((await client.read()).track?.cd, undefined);
+    await assert.rejects(client.execute({ type: 'cdTrack', value: 1 }));
+    assert.equal(writes(calls).length, 0);
   }
 });

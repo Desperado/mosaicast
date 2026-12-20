@@ -17,6 +17,7 @@
     "npm": ">=10"
   },
   "scripts": {
+    "postinstall": "node apps/mobile/plugins/widget/install.cjs",
     "dev": "npm run start --workspace @mosaicast/mobile --",
     "ios": "npm run ios --workspace @mosaicast/mobile",
     "android": "npm run android --workspace @mosaicast/mobile",

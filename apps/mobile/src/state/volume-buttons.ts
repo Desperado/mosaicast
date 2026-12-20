@@ -2,6 +2,7 @@ import type { DeviceSession } from '@mosaicast/musiccast';
 
 type Direction = 'up' | 'down';
 export type VolumeOutput = {
+  setActive(active: boolean, async: boolean): Promise<void>;
   getVolume(): Promise<{ volume: number }>;
   setVolume(volume: number, options: { showUI: boolean }): Promise<void>;
   showNativeVolumeUI(options: { enabled: boolean }): Promise<void>;
@@ -44,6 +45,10 @@ export function captureVolumeButtons(output: VolumeOutput, onStep: (direction: D
   }
 
   const ready = (async () => {
+    // VolumeManager only reactivates on foreground if listeners survived
+    // backgrounding. We deliberately detach them to restore phone volume.
+    await output.setActive(true, false);
+    if (stopped) return;
     const value = (await output.getVolume()).volume;
     if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error('Invalid volume');
     original = value;
@@ -59,11 +64,22 @@ export function captureVolumeButtons(output: VolumeOutput, onStep: (direction: D
       const direction = volume > previous ? 'up' : 'down';
       previous = volume;
       onStep(direction);
-      pending = pending.then(() => stopped ? undefined : output.setVolume(anchor, { showUI: false })).catch(fail);
+      pending = pending.then(async () => {
+        if (stopped) return;
+        await output.setVolume(anchor, { showUI: false });
+        // Some routes coalesce the midpoint notification. A confirmed
+        // reset makes the next identical volume-down value a new press.
+        if (!stopped && previous !== anchor && near((await output.getVolume()).volume, anchor)) previous = anchor;
+      }).catch(fail);
     });
     await output.setVolume(anchor, { showUI: false });
     if (!stopped) {
-      if (!near((await output.getVolume()).volume, anchor)) throw new Error('Volume capture unavailable');
+      // iOS schedules the slider update on the main queue.
+      for (let attempt = 0; !near((await output.getVolume()).volume, anchor); attempt++) {
+        if (stopped) return;
+        if (attempt === 4) throw new Error('Volume capture unavailable');
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
       armed = true;
     }
   })().catch(fail);

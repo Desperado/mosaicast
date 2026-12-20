@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle, type TextProps } from 'react-native';
+import { createContext, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle, type TextProps } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radius, spacing } from '@mosaicast/design';
 import { router, Stack } from 'expo-router';
@@ -50,13 +50,28 @@ export function DemoBadge() {
   const { colors, t } = useApp();
   return <View style={{ backgroundColor: colors.tint, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4 }}><Copy kind="small" color={colors.accent}>{t('demo')}</Copy></View>;
 }
+const OverArtwork = createContext(false);
+
+export function SongList({ cover, children }: { cover?: string | number; children: ReactNode }) {
+  const [loaded, setLoaded] = useState<string | number>();
+  const visible = !!cover && loaded === cover;
+  return <View style={{ gap: spacing.small, borderRadius: radius.card, overflow: 'hidden' }}>
+    {!!cover && <Image key={cover} source={typeof cover === 'string' ? { uri: cover } : cover}
+      accessible={false} pointerEvents="none" resizeMode="cover" blurRadius={4}
+      onLoad={() => setLoaded(cover)} onError={() => setLoaded(undefined)}
+      style={[StyleSheet.absoluteFill, { width: '100%', height: '100%', opacity: visible ? 0.8 : 0 }]}/>}
+    <OverArtwork.Provider value={visible}>{children}</OverArtwork.Provider>
+  </View>;
+}
+
 export function ActionRow({ label, detail, accessibilityLabel, onPress, disabled, pending, icon, forward = true }: {
   label: string; detail?: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean; pending?: boolean; icon?: IconName; forward?: boolean;
 }) {
   const { colors } = useApp();
+  const overArtwork = useContext(OverArtwork);
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityHint={detail}
     accessibilityState={{ disabled: !!disabled || !!pending }} disabled={disabled || pending} onPress={onPress}
-    style={({ pressed }) => [styles.row, { minHeight: 52, padding: spacing.small, borderRadius: 12, backgroundColor: pressed ? colors.tint : colors.surface, opacity: disabled ? 0.5 : 1 }]}>
+    style={({ pressed }) => [styles.row, { minHeight: 52, padding: spacing.small, borderRadius: 12, backgroundColor: pressed ? colors.tint : overArtwork ? colors.surface + 'BF' : colors.surface, opacity: disabled ? 0.5 : 1 }]}>
     {icon && <Icon name={icon} color={colors.accent}/>}
     <View style={{ flex: 1 }}><Copy>{label}</Copy>{detail && <Copy kind="small">{detail}</Copy>}</View>
     {forward && <Icon name="forward" size={18} color={colors.muted}/>}

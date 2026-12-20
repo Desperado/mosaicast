@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
 import { MusicCastClient, type Controller } from '@mosaicast/musiccast';
 
@@ -16,7 +17,13 @@ export function deviceController(host: string): Controller {
     headers.set('X-AppName', 'MusicCast/0.1.0(iOS)');
     headers.set('X-AppPort', String(port));
     return fetch(url, { ...init, headers });
-  });
+  }, undefined, ms => new Promise<void>(resolve => {
+    // Release fast-forward before the OS can suspend the JS timer.
+    if (AppState.currentState !== 'active') return resolve();
+    const timer = setTimeout(finish, ms);
+    const listener = AppState.addEventListener('change', state => { if (state !== 'active') finish(); });
+    function finish() { clearTimeout(timer); listener.remove(); resolve(); }
+  }));
   // An older native binary, Android or a failed bind still gets silent reads.
   if (!events?.startReceiverEvents) return client;
   return Object.assign(client, {

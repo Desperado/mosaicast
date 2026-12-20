@@ -113,6 +113,7 @@ export class PhoneCompanion implements Controller {
   }
   async reconcile() { return (await this.ensure()).reconcile(); }
   async execute(command: Parameters<Controller['execute']>[0]) { return (await this.ensure()).execute(command); }
+  async playQueue(index = 0) { return (await this.ensure()).playQueue(index); }
   async browse(input: string, index = 0, takeover = false) { return (await this.ensure()).browse(input, index, takeover); }
   async browseAction(action: Parameters<Controller['browseAction']>[0]) { return (await this.ensure()).browseAction(action); }
   watch(listener: Parameters<NonNullable<Controller['watch']>>[0]) {

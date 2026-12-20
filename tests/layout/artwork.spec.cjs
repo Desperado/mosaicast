@@ -94,7 +94,7 @@ test('tap and drag preview exact times and retain the selection in full screen',
   const box = await line.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + 22);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width + 10, box.y + 23, { steps: 6 });
+  await page.mouse.move(box.x + box.width + 10, box.y + 23, { steps: 12 });
   await expect(line).toHaveAttribute('aria-valuenow', '218');
   await page.mouse.move(box.x + 1, box.y + 22);
   await page.mouse.up();
@@ -106,4 +106,40 @@ test('tap and drag preview exact times and retain the selection in full screen',
   await expect(full).toHaveAttribute('aria-valuenow', '109');
   await page.getByRole('button', { name: en.collapseArt }).click();
   await expect(line).toHaveAttribute('aria-valuenow', '109');
+});
+
+test('touching and holding the timeline previews without seeking until release', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('mosaicast.preferences.v1', JSON.stringify({
+    version: 1, language: 'en', demoStarted: true, mode: 'demo', appearance: 'dark',
+  })));
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await page.goto('/');
+  const line = page.getByRole('slider', { name: en.seek });
+  await expect(line).toHaveAttribute('aria-valuenow', '42');
+  const box = await line.boundingBox();
+  const touch = (type, fraction) => cdp.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: fraction === undefined ? [] : [{
+      x: box.x + 8 + (box.width - 16) * fraction,
+      y: box.y + box.height / 2,
+    }],
+  });
+  await touch('touchStart', 0.5);
+  await expect(line).toHaveAttribute('aria-valuenow', '109');
+  await page.waitForTimeout(1100);
+  await expect(line).toHaveAttribute('aria-valuenow', '109');
+  await touch('touchMove', 0.75);
+  await expect(line).toHaveAttribute('aria-valuenow', /^(163|164)$/);
+  await touch('touchCancel');
+  await expect(line).toHaveAttribute('aria-valuenow', /^4\d$/);
+
+  await touch('touchStart', 0.5);
+  await touch('touchMove', 0.75);
+  await touch('touchEnd');
+  await expect(line).toHaveAttribute('aria-valuenow', /^(163|164)$/);
+  await page.getByRole('button', { name: en.expandArt }).click();
+  await expect(page.getByTestId('immersive').getByRole('slider', { name: en.seek }))
+    .toHaveAttribute('aria-valuenow', /^(163|164|165)$/);
 });

@@ -27,6 +27,7 @@ export default function Settings() {
             onValueChange={playerWidget => void savePreferences({ playerWidget })}/>
         </View>}
       </Card>
+      <ActionRow icon="queue" label={t('listenHistory')} onPress={() => router.push('/history')}/>
       <ActionRow label={t('about')} onPress={() => setAboutOpen(true)}/>
       <ActionRow label={t('showWelcome')} onPress={() => router.push('/?welcome=1')}/>
     </ScrollArea>

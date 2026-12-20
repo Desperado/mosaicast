@@ -14,6 +14,8 @@ export function rememberReceivers(current: DiscoveredDevice[], incoming: Discove
   return [...saved.values()];
 }
 
+export type Listen = { room: string; input: string; title: string; artist: string; album: string; at: number };
+
 export interface Preferences {
   version: 1;
   appearance: 'system' | 'light' | 'dark';
@@ -26,9 +28,11 @@ export interface Preferences {
   connection?: 'direct' | 'companion';
   receivers: DiscoveredDevice[];
   hiddenBluetoothDevices: string[];
+  listens: Listen[];
+  recentSources: { room: string; inputs: string[] }[];
 }
 
-export const defaults: Preferences = { version: 1, appearance: 'system', language: 'system', playerWidget: true, demoStarted: false, demoFavorites: [], mode: 'demo', address: '', connection: 'direct', receivers: [], hiddenBluetoothDevices: [] };
+export const defaults: Preferences = { version: 1, appearance: 'system', language: 'system', playerWidget: true, demoStarted: false, demoFavorites: [], mode: 'demo', address: '', connection: 'direct', receivers: [], hiddenBluetoothDevices: [], listens: [], recentSources: [] };
 export const preferencesKey = 'mosaicast.preferences.v1';
 
 export function parsePreferences(raw: string | null): Preferences {
@@ -49,6 +53,19 @@ export function parsePreferences(raw: string | null): Preferences {
     connection: record.connection === 'companion' ? 'companion' : 'direct',
     address,
     receivers: rememberReceivers([], Array.isArray(record.receivers) ? record.receivers : legacy),
+    listens: Array.isArray(record.listens) ? record.listens.slice(0, 200).flatMap(entry => {
+      if (!entry || !Number.isSafeInteger(entry.at) || entry.at < 0 || entry.at > 8640000000000000 ||
+          typeof entry.room !== 'string' || (!['livingRoom', 'studio'].includes(entry.room) && !privateIPv4(entry.room)) ||
+          ![entry.input, entry.title, entry.artist, entry.album].every(v => typeof v === 'string' && v.length <= 512)) return [];
+      const { at, room, input, title, artist, album } = entry;
+      return [{ at, room, input, title, artist, album }];
+    }) : [],
+    recentSources: Array.isArray(record.recentSources) ? record.recentSources.slice(0, 34).flatMap(entry => {
+      if (!entry || typeof entry.room !== 'string' || !Array.isArray(entry.inputs) ||
+          (!['livingRoom', 'studio'].includes(entry.room) && !privateIPv4(entry.room))) return [];
+      const inputs = entry.inputs.filter((id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 80);
+      return [{ room: entry.room, inputs: [...new Set<string>(inputs)].slice(0, 4) }];
+    }) : [],
     hiddenBluetoothDevices: Array.isArray(record.hiddenBluetoothDevices)
       ? [...new Set(record.hiddenBluetoothDevices.filter((key): key is string => typeof key === 'string' && /^\d{1,3}(?:\.\d{1,3}){3}\/[\da-f]{12}$/i.test(key)).map(key => key.toUpperCase()))].slice(-512)
       : [],

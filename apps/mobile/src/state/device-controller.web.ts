@@ -3,7 +3,7 @@ import { BrowseError, privateIPv4, type BrowseErrorCode, type Controller } from 
 // Yamaha does not advertise browser CORS. Only the laptop preview uses this loopback bridge.
 export function deviceController(host: string): Controller {
   if (!privateIPv4(host)) throw new Error('Invalid address');
-  async function request<T>(action: 'read' | 'command' | 'browse' | 'browse-action', data: Record<string, unknown> = {}): Promise<T> {
+  async function request<T>(action: 'read' | 'queue' | 'command' | 'browse' | 'browse-action', data: Record<string, unknown> = {}): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), action.startsWith('browse') ? 120000 : 60000);
     try {
@@ -24,5 +24,6 @@ export function deviceController(host: string): Controller {
     } finally { clearTimeout(timer); }
   }
   return { mode: 'device', host, read: scope => request('read', { scope }), execute: command => request('command', { command }),
+    playQueue: (index = 0) => request('queue', { index }),
     browse: (input, index = 0) => request('browse', { input, index }), browseAction: action => request('browse-action', { action }) };
 }
