@@ -15,7 +15,7 @@
     "export:all": "expo export --platform all"
   },
   "dependencies": {
-    "@expo/ui": "~58.1.2",
+    "@expo/ui": "~59.0.4",
     "@mosaicast/design": "*",
     "@mosaicast/i18n": "*",
     "@mosaicast/musiccast": "*",
